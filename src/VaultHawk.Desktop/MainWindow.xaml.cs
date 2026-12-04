@@ -1,0 +1,344 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using VaultHawk.Models;
+using VaultHawk.Services;
+using VaultHawk.Views;
+
+namespace VaultHawk;
+
+public partial class MainWindow : Window
+{
+    public static MainWindow? Instance { get; private set; }
+
+    private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.8) };
+
+    /// <summary>The category the Vault page shows ("all", "favorites", "logins"…).</summary>
+    public string Category { get; private set; } = "all";
+
+    /// <summary>The item the Vault page shows on the right.</summary>
+    public string? SelectedItemId { get; private set; }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Instance = this;
+        _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); HideToast(); };
+
+        NavList.ItemsSource = ModuleCatalog.Sidebar;
+        BuildCategoryList();
+
+        App.ThemeChanged += OnThemeChanged;
+        Vault.Changed += OnVaultChanged;
+        Vault.LockChanged += OnLockChanged;
+        SourceInitialized += (_, _) => SystemTheme.ApplyTitleBar(this, App.IsDark);
+        UpdateThemeButton();
+        RestorePlacement();
+
+        Loaded += async (_, _) =>
+        {
+            if (SelfTest.IsRunning) { Application.Current.Shutdown(await SelfTest.RunAsync(this)); return; }
+            if (Screenshots.IsRunning) { Application.Current.Shutdown(await Screenshots.RunAsync(this)); return; }
+        };
+
+        GoTo(App.StartPage ?? "home");
+        UpdateLock();
+    }
+
+    // ----- Navigation -----
+
+    private string? _currentKey;
+    private bool _selecting;
+
+    private void Nav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_selecting) return; // GoTo is choosing the page itself
+        if (sender is FrameworkElement { DataContext: ModuleInfo module } && module.Key != _currentKey)
+            Show(module);
+    }
+
+    /// <summary>Selects a sidebar section (or Settings) by key. <paramref name="force"/> rebuilds the page even if it's showing.</summary>
+    public void GoTo(string key, bool force = false)
+    {
+        var module = ModuleCatalog.Find(key) ?? ModuleCatalog.Home;
+        // Selecting the sidebar item raises Nav_Checked; don't let that build the page a second time.
+        _selecting = true;
+        try
+        {
+            if (module == ModuleCatalog.Settings)
+                foreach (var m in ModuleCatalog.Sidebar) m.IsSelected = false;
+            else
+                module.IsSelected = true;
+        }
+        finally { _selecting = false; }
+        if (force || _currentKey != module.Key) Show(module);
+    }
+
+    private void Show(ModuleInfo module)
+    {
+        _currentKey = module.Key;
+        FrameworkElement page = module.Key switch
+        {
+            "home" => new HomeView(),
+            "vault" => new VaultView(Category, SelectedItemId),
+            "generator" => new GeneratorView(),
+            "security" => new SecurityView(),
+            _ => new ComingSoonView(module),
+        };
+        SetPage(page);
+        BuildCategoryList();
+    }
+
+    /// <summary>Opens the Vault page on a category, optionally with an item selected.</summary>
+    public void OpenCategory(string category, string? itemId = null)
+    {
+        Category = category;
+        SelectedItemId = itemId;
+        GoTo("vault", force: true);
+    }
+
+    /// <summary>Opens an item on the Vault page (in "All items" unless its category is showing).</summary>
+    public void OpenItem(VaultItem item)
+    {
+        if (!Kinds.InCategory(item, Category)) Category = "all";
+        OpenCategory(Category, item.Id);
+    }
+
+    /// <summary>The Vault page reports what it's showing, so going back to it keeps the same place.</summary>
+    public void Remember(string category, string? itemId)
+    {
+        bool changed = Category != category;
+        Category = category;
+        SelectedItemId = itemId;
+        if (changed) BuildCategoryList();
+    }
+
+    public object? CurrentPage => PageHost.Content is ScrollViewer { Content: ContentControl { Content: var inner } } ? inner : PageHost.Content;
+
+    private void SetPage(FrameworkElement page)
+    {
+        // The Vault page fills the window (its list and details scroll on their own); every other page scrolls with
+        // the usual Hawkline margins.
+        FrameworkElement host = page is VaultView
+            ? page
+            : new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Padding = new Thickness(40, 32, 40, 36),
+                Focusable = false,
+                Content = new ContentControl { MaxWidth = 1240, Content = page, Focusable = false },
+            };
+        PageHost.Content = host;
+        if (SelfTest.IsRunning || Screenshots.IsRunning) return;
+
+        // A short fade-and-rise so page changes feel smooth.
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        host.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        PageShift.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty,
+            new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+    }
+
+    private void BuildCategoryList()
+    {
+        CategoryList.Children.Clear();
+        foreach (var key in Kinds.CategoryKeys)
+        {
+            int count = Vault.Count(key);
+            if (count == 0 && key != "favorites") continue;
+            bool current = key == Category && _currentKey == "vault";
+            var row = new DockPanel();
+            var n = new TextBlock { Text = count.ToString(), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+            n.SetResourceReference(TextBlock.ForegroundProperty, "Brush.SidebarMuted");
+            DockPanel.SetDock(n, Dock.Right);
+            row.Children.Add(n);
+            var icon = Ui.Icon(Kinds.CategoryGlyph(key), 15, current ? "Brush.Highlight" : null, filled: current);
+            icon.Width = 30;
+            row.Children.Add(icon);
+            row.Children.Add(new TextBlock
+            {
+                Text = Kinds.CategoryTitle(key), FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal,
+            });
+            var b = new Button
+            {
+                Style = (Style)FindResource("SidebarButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(14, 8, 14, 8), ToolTip = $"{Kinds.CategoryTitle(key)}: {count} item{(count == 1 ? "" : "s")}",
+            };
+            if (current)
+            {
+                b.SetResourceReference(BackgroundProperty, "Brush.SidebarSelected");
+                b.SetResourceReference(ForegroundProperty, "Brush.SidebarText");
+            }
+            System.Windows.Automation.AutomationProperties.SetName(b, Kinds.CategoryTitle(key));
+            var target = key;
+            b.Click += (_, _) => OpenCategory(target);
+            CategoryList.Children.Add(b);
+        }
+    }
+
+    private void OnVaultChanged(object? sender, EventArgs e) => BuildCategoryList();
+
+    // ----- Lock screen -----
+
+    private void OnLockChanged(object? sender, EventArgs e) => UpdateLock();
+
+    private void UpdateLock()
+    {
+        if (Vault.IsLocked)
+        {
+            LockHost.Content = new LockView();
+            LockHost.Visibility = Visibility.Visible;
+            if (!SelfTest.IsRunning && !Screenshots.IsRunning)
+                LockHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+        }
+        else
+        {
+            LockHost.Content = null;
+            LockHost.Visibility = Visibility.Collapsed;
+            GoTo(_currentKey ?? "home", force: true); // refresh whatever was showing
+        }
+    }
+
+    // ----- Sidebar buttons -----
+
+    private void Open_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = OpenButton, Placement = PlacementMode.Bottom };
+        foreach (var k in Kinds.All)
+        {
+            var item = new MenuItem { Header = Ui.MenuHeader(k.Glyph, k.Name) };
+            string what = $"Adding a new {k.Name.ToLowerInvariant()}";
+            item.Click += (_, _) => Toaster.Soon(what);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var gen = new MenuItem { Header = Ui.MenuHeader(Ic.Password, "Generate a password…   Ctrl+G") };
+        gen.Click += (_, _) => GoTo("generator");
+        menu.Items.Add(gen);
+        var import = new MenuItem { Header = Ui.MenuHeader(Ic.Import, "Import from another password manager…") };
+        import.Click += (_, _) => GoTo("import");
+        menu.Items.Add(import);
+        menu.IsOpen = true;
+    }
+
+    private void AllItems_Click(object sender, RoutedEventArgs e) => OpenCategory("all");
+
+    private void Search_Click(object sender, MouseButtonEventArgs e) => FocusSearch();
+
+    /// <summary>Goes to the Vault page and puts the cursor in its search box.</summary>
+    public void FocusSearch()
+    {
+        if (CurrentPage is not VaultView) OpenCategory(Category, SelectedItemId);
+        if (CurrentPage is VaultView v) Dispatcher.BeginInvoke(new Action(v.FocusSearch), DispatcherPriority.Input);
+    }
+
+    private void Lock_Click(object sender, RoutedEventArgs e) => Vault.Lock();
+    private void Settings_Click(object sender, RoutedEventArgs e) => GoTo("settings");
+    private void Theme_Click(object sender, RoutedEventArgs e) => App.SetThemePreference(App.IsDark ? AppTheme.Light : AppTheme.Dark);
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (Vault.IsLocked) { base.OnPreviewKeyDown(e); return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            switch (e.Key)
+            {
+                case Key.N: Toaster.Soon("Adding new items"); e.Handled = true; break;
+                case Key.F: FocusSearch(); e.Handled = true; break;
+                case Key.G: GoTo("generator"); e.Handled = true; break;
+                case Key.L: Vault.Lock(); e.Handled = true; break;
+                case Key.OemComma: GoTo("settings"); e.Handled = true; break;
+            }
+        }
+        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && CurrentPage is VaultView v && v.HandleCopyShortcut(e.Key))
+        {
+            e.Handled = true;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        UpdateThemeButton();
+        SystemTheme.ApplyTitleBar(this, App.IsDark);
+        BuildCategoryList();
+    }
+
+    private void UpdateThemeButton()
+    {
+        // Sun when dark (click for light), moon when light (click for dark).
+        ThemeGlyph.Text = App.IsDark ? Ic.Sun : Ic.Moon;
+        ThemeLabel.Text = App.IsDark ? "Light mode" : "Dark mode";
+        ThemeButton.ToolTip = App.IsDark ? "Switch to light mode" : "Switch to dark mode";
+    }
+
+    // ----- Toast -----
+
+    public void ShowToast(string message)
+    {
+        ToastText.Text = message;
+        Toast.Visibility = Visibility.Visible;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        Toast.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
+        ToastShift.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private void HideToast()
+    {
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220));
+        fade.Completed += (_, _) => { if (Toast.Opacity == 0) Toast.Visibility = Visibility.Collapsed; };
+        Toast.BeginAnimation(OpacityProperty, fade);
+    }
+
+    public void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Show();
+        Activate();
+    }
+
+    // ----- Window placement -----
+
+    private void RestorePlacement()
+    {
+        var s = App.Settings;
+        if (s.WindowWidth is double w && s.WindowHeight is double h && s.WindowLeft is double l && s.WindowTop is double t)
+        {
+            // Only restore if it's still on screen
+            if (l + 100 < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth && t >= SystemParameters.VirtualScreenTop - 10 &&
+                l + w > SystemParameters.VirtualScreenLeft + 100 && t < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 100)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = l; Top = t; Width = Math.Max(w, MinWidth); Height = Math.Max(h, MinHeight);
+            }
+        }
+        if (s.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        var s = App.Settings;
+        var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        s.WindowLeft = r.Left; s.WindowTop = r.Top; s.WindowWidth = r.Width; s.WindowHeight = r.Height;
+        s.WindowMaximized = WindowState == WindowState.Maximized;
+        s.Save();
+        SecureClipboard.ClearNow();
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        App.ThemeChanged -= OnThemeChanged;
+        Vault.Changed -= OnVaultChanged;
+        Vault.LockChanged -= OnLockChanged;
+        base.OnClosed(e);
+        Application.Current.Shutdown();
+    }
+}
