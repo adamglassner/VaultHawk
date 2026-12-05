@@ -85,38 +85,38 @@ jobs:
           & $tar -a -c -f "dist/VaultHawk-Extension-$v-firefox.zip" -C dist/extension/firefox *
           Get-ChildItem dist/VaultHawk-Extension-*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1KB)) KB" }
 
-      - name: Start a VaultHawk Server for the sync self-test
+      - name: Publish a VaultHawk Server for the sync self-test
         shell: pwsh
         run: |
           dotnet publish server/VaultHawk.Server/VaultHawk.Server.csproj -c Release -o "$env:RUNNER_TEMP/vhserver" --nologo -v q
           if ($LASTEXITCODE) { throw 'Server publish failed' }
-          $env:VH_DATA = Join-Path $env:RUNNER_TEMP 'vhserver-data'
-          $env:VH_PORT = '8599'
-          $env:VH_ADMIN_USERNAME = 'ciadmin'
-          $env:VH_ADMIN_PASSWORD = 'ci-admin-password-1'
-          $exe = Join-Path $env:RUNNER_TEMP 'vhserver/VaultHawkServer.exe'
-          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:RUNNER_TEMP/vhserver" -Filter 'VaultHawk*Server.exe' | Select-Object -First 1).FullName }
-          Start-Process $exe -WorkingDirectory "$env:RUNNER_TEMP/vhserver" -RedirectStandardOutput "$env:RUNNER_TEMP/vhserver.log" -RedirectStandardError "$env:RUNNER_TEMP/vhserver.err"
-          $ok = $false
-          for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
-            Start-Sleep -Milliseconds 500
-            try { Invoke-RestMethod http://localhost:8599/api/v1/info | Out-Null; $ok = $true } catch { }
-          }
-          if (-not $ok) { Get-Content "$env:RUNNER_TEMP/vhserver.log", "$env:RUNNER_TEMP/vhserver.err" -ErrorAction SilentlyContinue | Write-Host; throw 'Server did not start' }
-          "VH_TEST_SERVER=http://localhost:8599" >> $env:GITHUB_ENV
-          "VH_TEST_ADMIN_USER=ciadmin" >> $env:GITHUB_ENV
-          "VH_TEST_ADMIN_PASSWORD=ci-admin-password-1" >> $env:GITHUB_ENV
 
       - name: Self-test (crypto, vault file, lock screen, editor, sync, every page and category, both themes)
         shell: pwsh
         run: |
+          # The server has to start in this step: Windows runners end a step's processes when the step finishes.
+          $env:VH_DATA = Join-Path $env:RUNNER_TEMP 'vhserver-data'
+          $env:VH_PORT = '8599'
+          $env:VH_ADMIN_USERNAME = 'ciadmin'
+          $env:VH_ADMIN_PASSWORD = 'ci-admin-password-1'
+          $srv = Start-Process (Join-Path $env:RUNNER_TEMP 'vhserver/VaultHawkServer.exe') -WorkingDirectory "$env:RUNNER_TEMP/vhserver" -RedirectStandardOutput "$env:RUNNER_TEMP/vhserver.log" -RedirectStandardError "$env:RUNNER_TEMP/vhserver.err" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep -Milliseconds 500
+            try { Invoke-RestMethod http://localhost:8599/api/v1/info | Out-Null; $ok = $true } catch { }
+          }
+          if (-not $ok) { Get-Content "$env:RUNNER_TEMP/vhserver.log", "$env:RUNNER_TEMP/vhserver.err" -ErrorAction SilentlyContinue | Write-Host; throw 'Server did not start' }
+          $env:VH_TEST_SERVER = 'http://localhost:8599'
+          $env:VH_TEST_ADMIN_USER = 'ciadmin'
+          $env:VH_TEST_ADMIN_PASSWORD = 'ci-admin-password-1'
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $p = Start-Process dist/VaultHawk.exe -ArgumentList '--self-test', "`"$out`"" -PassThru
           if (-not $p.WaitForExit(480000)) { Stop-Process -Id $p.Id -Force; if (Test-Path $out) { Get-Content $out | Write-Host }; throw 'Self-test timed out' }
           if (Test-Path $out) { Get-Content $out | Tee-Object -Variable lines | Write-Host } else { $lines = @('(no output file)') }
           "## Self-test`n``````n$($lines -join "`n")`n``````" >> $env:GITHUB_STEP_SUMMARY
           foreach ($l in $lines | Where-Object { $_ -like 'FAIL*' }) { Write-Host "::error::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
-          if ($p.ExitCode -ne 0) { throw "Self-test failed ($($p.ExitCode) failures)" }
+          if (-not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP/vhserver.log" -Tail 40 -ErrorAction SilentlyContinue | Write-Host; throw "Self-test failed ($($p.ExitCode) failures)" }
 
       - name: Installer test (silent install like the launcher, run, uninstall)
         shell: pwsh

@@ -364,7 +364,7 @@ public class SharingTests : IDisposable
 
     private sealed record Person(SyncApiClient Api, string Name, byte[] DataKey, string PublicKey, byte[] PrivateKey);
 
-    private async Task<Person> Person(string name)
+    private async Task<Person> NewPerson(string name)
     {
         var api = _s.Api();
         var (signed, _) = await SyncAccount.RegisterAsync(api, name, "password-" + name, await _s.Invite(), Pc, 100_000);
@@ -388,14 +388,14 @@ public class SharingTests : IDisposable
     [Fact]
     public async Task Keys_are_set_once_and_others_can_look_them_up()
     {
-        var alex = await Person("alex");
+        var alex = await NewPerson("alex");
         var keys = await alex.Api.GetKeysAsync();
         Assert.Equal(alex.PublicKey, keys.PublicKey);
         Assert.Equal(alex.PrivateKey, SyncCrypto.Open(alex.DataKey, keys.WrappedPrivateKey!, Box.PrivateKeyAad));
         var (pub2, priv2) = Box.NewKeyPair();
         var again = await Assert.ThrowsAsync<SyncApiException>(() => alex.Api.SetKeysAsync(new SetKeysRequest(pub2, SyncCrypto.Seal(alex.DataKey, priv2, Box.PrivateKeyAad))));
         Assert.Equal("keys_exist", again.Error);
-        var sam = await Person("sam");
+        var sam = await NewPerson("sam");
         Assert.Equal(alex.PublicKey, (await sam.Api.UserKeyAsync("Alex")).PublicKey);
         Assert.Equal("no_such_user", (await Assert.ThrowsAsync<SyncApiException>(() => sam.Api.UserKeyAsync("nobody"))).Error);
     }
@@ -403,9 +403,9 @@ public class SharingTests : IDisposable
     [Fact]
     public async Task Shared_collections_roles_and_records()
     {
-        var alex = await Person("alex");
-        var sam = await Person("sam");
-        var kim = await Person("kim");
+        var alex = await NewPerson("alex");
+        var sam = await NewPerson("sam");
+        var kim = await NewPerson("kim");
         var shareKey = SyncCrypto.RandomBytes(32);
         const string id = "family-share-1";
         var share = await alex.Api.CreateShareAsync(new CreateShareRequest(id, "Family", Box.Seal(alex.PublicKey, shareKey, Box.ShareKeyAad(id))));
@@ -449,7 +449,7 @@ public class SharingTests : IDisposable
     [Fact]
     public async Task Secure_send_text_file_password_views_and_expiry()
     {
-        var alex = await Person("alex");
+        var alex = await NewPerson("alex");
         var key = SyncCrypto.RandomBytes(32);
         string id = SendCrypto.Base64Url(SyncCrypto.RandomBytes(16));
         string payload = SyncCrypto.Seal(key, Encoding.UTF8.GetBytes("""{"title":"Wi-Fi","text":"otter-lamp"}"""), SendCrypto.PayloadAad(id));
@@ -493,8 +493,8 @@ public class SharingTests : IDisposable
     [Fact]
     public async Task Emergency_access_wait_approve_view_and_takeover()
     {
-        var alex = await Person("alex");
-        var sam = await Person("sam");
+        var alex = await NewPerson("alex");
+        var sam = await NewPerson("sam");
         // Alex has a record in their vault
         await alex.Api.PushAsync(new PushRequest([new PushChange("items", "bank", 1000, false, SyncAccount.SealRecord(alex.DataKey, "items", "bank", """{"Title":"Brightline Bank"}"""))]));
 
@@ -532,7 +532,7 @@ public class SharingTests : IDisposable
         Assert.Equal(alex.DataKey, (await SyncAccount.LoginAsync(_s.Api(), "alex", "sam-set-this-1", Pc)).DataKey);
 
         // View-only access can't take over; removing ends it
-        var kim = await Person("kim");
+        var kim = await NewPerson("kim");
         var viewOnly = await kim.Api.InviteEmergencyAsync(new CreateEmergencyRequest("sam", "view", 0));
         await sam.Api.EmergencyActionAsync(viewOnly.Id, "accept");
         await kim.Api.ConfirmEmergencyAsync(viewOnly.Id, Box.Seal(sam.PublicKey, kim.DataKey, Box.EmergencyAad(viewOnly.Id)));
