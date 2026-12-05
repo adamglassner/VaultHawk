@@ -6,7 +6,7 @@ COPY server/VaultHawk.Sync/VaultHawk.Sync.csproj server/VaultHawk.Sync/
 COPY server/VaultHawk.Server/VaultHawk.Server.csproj server/VaultHawk.Server/
 RUN dotnet restore server/VaultHawk.Server/VaultHawk.Server.csproj
 COPY server/ server/
-COPY assets/vaulthawk.ico assets/
+COPY src/VaultHawk.Desktop/Assets/vaulthawk.ico src/VaultHawk.Desktop/Assets/
 RUN dotnet publish server/VaultHawk.Server/VaultHawk.Server.csproj -c Release -o /app --no-restore /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
