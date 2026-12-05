@@ -98,7 +98,7 @@ public sealed class HomeView : UserControl
             grid.Children.Add(b);
         }
         sp.Children.Add(grid);
-        var import = new Button { Style = Ui.S("LinkButton"), Content = "Moving from another password manager? Importing is coming soon.", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+        var import = new Button { Style = Ui.S("LinkButton"), Content = "Moving from another password manager or your browser? Import your passwords.", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         import.Click += (_, _) => MainWindow.Instance?.GoTo("import");
         sp.Children.Add(import);
         return Ui.Card(sp);

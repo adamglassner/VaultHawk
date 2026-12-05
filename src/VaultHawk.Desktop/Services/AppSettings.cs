@@ -15,6 +15,29 @@ public sealed class AppSettings
 {
     public string Theme { get; set; } = AppTheme.System;
 
+    // Locking
+    /// <summary>Lock after this many minutes without using the PC (0 = never).</summary>
+    public int AutoLockMinutes { get; set; } = 15;
+    public bool LockOnWindowsLock { get; set; } = true;
+    public bool LockOnSleep { get; set; } = true;
+    public bool LockOnMinimize { get; set; }
+
+    /// <summary>Clear copied secrets after this many seconds (0 = never).</summary>
+    public int ClipboardSeconds { get; set; } = 30;
+
+    /// <summary>The Generator's settings, kept between runs.</summary>
+    public GeneratorOptions Generator { get; set; } = new();
+
+    /// <summary>How the Vault list is sorted: "name", "used", "edited" or "created".</summary>
+    public string Sort { get; set; } = "name";
+
+    // Auto-type (fills the active window from a global hotkey)
+    public bool AutoTypeEnabled { get; set; } = true;
+    /// <summary>"Ctrl+Alt+A", "Ctrl+Shift+Alt+A" or "Ctrl+Alt+V".</summary>
+    public string AutoTypeHotkey { get; set; } = "Ctrl+Alt+A";
+    /// <summary>What gets typed: {USERNAME} {PASSWORD} {TOTP} {TAB} {ENTER} {DELAY 500} and plain text.</summary>
+    public string AutoTypeSequence { get; set; } = "{USERNAME}{TAB}{PASSWORD}{ENTER}";
+
     // Window position and size, restored on the next start.
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }

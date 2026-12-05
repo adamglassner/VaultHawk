@@ -14,6 +14,23 @@ public sealed record KdfParams(int MemoryKiB, int Iterations, int Parallelism, s
     /// <summary>64 MiB, 3 passes, 4 lanes: the same defaults Bitwarden uses. About a second on a typical PC.</summary>
     public static KdfParams NewDefault() => new(65536, 3, 4, Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)));
 
+    /// <summary>The key strengths offered in Settings. Stronger means slower to unlock, and much slower to guess.</summary>
+    public static readonly (string Name, int MemoryKiB, int Iterations, string Note)[] Presets =
+    [
+        ("Standard", 65536, 3, "64 MiB, 3 passes. About a second to unlock."),
+        ("Strong", 262144, 4, "256 MiB, 4 passes. A few seconds to unlock."),
+        ("Maximum", 1048576, 4, "1 GiB, 4 passes. Slow to unlock; needs a PC with plenty of memory."),
+    ];
+
+    public static KdfParams FromPreset(string name)
+    {
+        var p = Presets.FirstOrDefault(x => x.Name == name);
+        if (p.Name == null) p = Presets[0];
+        return new(p.MemoryKiB, p.Iterations, 4, Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)));
+    }
+
+    public string PresetName => Presets.FirstOrDefault(x => x.MemoryKiB == MemoryKiB && x.Iterations == Iterations).Name ?? $"Custom ({MemoryKiB / 1024} MiB, {Iterations} passes)";
+
     /// <summary>Tiny settings so the self-test can create and unlock vaults quickly. Never used for real vaults.</summary>
     public static KdfParams NewForTests() => new(1024, 1, 1, Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)));
 }

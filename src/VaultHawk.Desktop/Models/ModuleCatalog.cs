@@ -92,7 +92,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "autofill", Title = "Autofill & browser", Glyph = Ic.Extension,
+            IsComingSoon = false, Key = "autofill", Title = "Autofill & browser", Glyph = Ic.Extension,
             Tagline = "Fill logins, cards and forms in your browser.",
             Description = "A VaultHawk extension for Chrome, Edge and Firefox, released through the Bytehawk Studio Launcher like KeepHawk and SnipHawk. It fills usernames, passwords and one-time codes on the right sites only, offers to save new logins and generate passwords on sign-up forms, and fills cards and addresses at checkout. It talks to the desktop app, so the vault stays locked behind your master password.",
             PrimaryAction = "Get the extension",
@@ -111,7 +111,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "import", Title = "Import & export", Glyph = Ic.Import,
+            IsComingSoon = false, Key = "import", Title = "Import & export", Glyph = Ic.Import,
             Tagline = "Move in from another password manager, or take your data with you.",
             Description = "Bring your passwords over from your browser (Chrome, Edge, Firefox), Bitwarden, 1Password, KeePass, LastPass, Dashlane and plain CSV files. VaultHawk shows what it found and flags duplicates before anything is added. Export to an encrypted VaultHawk backup, or to CSV and JSON when you need to move again.",
             PrimaryAction = "Import",
@@ -171,7 +171,7 @@ public static class ModuleCatalog
 
     public static readonly ModuleInfo Settings = new()
     {
-        Key = "settings", Title = "Settings", Glyph = Ic.Settings,
+        Key = "settings", Title = "Settings", Glyph = Ic.Settings, IsComingSoon = false,
         Tagline = "Unlocking, auto-lock, clipboard, appearance and more.",
         Description = "Change your master password, unlock with Windows Hello, choose when VaultHawk locks itself, how long copied passwords stay on the clipboard, the generator's defaults, light or dark mode, and keyboard shortcuts. Advanced settings cover the key derivation strength (Argon2id), where the vault file is kept, and a printable emergency kit. For now VaultHawk locks after 15 minutes idle, when Windows locks and when the PC sleeps, and clears copied passwords after 30 seconds.",
         PrimaryAction = "Save",

@@ -92,6 +92,24 @@ public static class Vault
             return (UnlockStatus.Damaged, ex is InvalidDataException ? ex.Message : "VaultHawk couldn't read the vault file: " + ex.Message);
         }
         var key = await Task.Run(() => VaultFile.DeriveKey(password, header.Params));
+        return Open(header, key);
+    }
+
+    /// <summary>Opens the vault file with a key that's already been derived (Windows Hello).</summary>
+    public static Task<(UnlockStatus Status, string? Error)> UnlockWithKeyAsync(byte[] key)
+    {
+        VaultHeader header;
+        try { header = VaultFile.ReadHeader(FilePath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            CryptographicOperations.ZeroMemory(key);
+            return Task.FromResult<(UnlockStatus, string?)>((UnlockStatus.Damaged, ex.Message));
+        }
+        return Task.FromResult(Open(header, key));
+    }
+
+    private static (UnlockStatus, string?) Open(VaultHeader header, byte[] key)
+    {
         var (status, data) = VaultFile.Decrypt(header, key);
         if (status != UnlockStatus.Ok || data == null)
         {
@@ -104,18 +122,91 @@ public static class Vault
         _created = data.Created;
         _all = data.Items;
         Mode = VaultMode.File;
-        // Clear out items that have been in the Trash for over 30 days.
         if (_all.RemoveAll(i => i.Deleted is DateTime d && (DateTime.Now - d).TotalDays > TrashDays) > 0) Save();
         Refresh();
         LockChanged?.Invoke(null, EventArgs.Empty);
         return (UnlockStatus.Ok, null);
     }
 
+    /// <summary>A copy of the vault key (for wrapping it with Windows Hello). Wipe it after use.</summary>
+    public static byte[]? CopyKey() => _key?.ToArray();
+
+    /// <summary>The Argon2id settings of the open vault.</summary>
+    public static KdfParams? KeySettings => _params;
+
+    /// <summary>Checks the master password of the open vault (before exporting or changing it).</summary>
+    public static async Task<bool> CheckPasswordAsync(string password)
+    {
+        if (_key == null || _params == null) return false;
+        var p = _params;
+        var key = await Task.Run(() => VaultFile.DeriveKey(password, p));
+        try { return _key != null && CryptographicOperations.FixedTimeEquals(key, _key); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    /// <summary>Re-encrypts the vault with a new master password and/or new Argon2id settings. Returns an error, or null.</summary>
+    public static async Task<string?> ChangeMasterPasswordAsync(string current, string newPassword, KdfParams newParams)
+    {
+        if (Mode != VaultMode.File) return "Open your vault first.";
+        if (!await CheckPasswordAsync(current)) return "Your current master password isn't right.";
+        var key = await Task.Run(() => VaultFile.DeriveKey(newPassword, newParams));
+        try
+        {
+            VaultFile.Write(FilePath, newParams, key, Snapshot());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CryptographicOperations.ZeroMemory(key);
+            return "Couldn't save the vault: " + ex.Message;
+        }
+        if (_key != null) CryptographicOperations.ZeroMemory(_key);
+        _key = key;
+        _params = newParams;
+        await WindowsHello.DisableAsync(); // the old Hello wrap was for the old key
+        return null;
+    }
+
+    /// <summary>Writes a copy of the vault, encrypted with its own password, somewhere else (a backup).</summary>
+    public static async Task WriteBackupAsync(string path, string password, IEnumerable<VaultItem> items)
+    {
+        var p = KdfParams.NewDefault();
+        var key = await Task.Run(() => VaultFile.DeriveKey(password, p));
+        try { VaultFile.Write(path, p, key, new VaultData { Created = _created, Items = items.ToList() }); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+        try { if (File.Exists(path + ".bak")) File.Delete(path + ".bak"); } catch { }
+    }
+
+    /// <summary>Reads the items from another vault file (a backup) with its password. Null when the password is wrong.</summary>
+    public static async Task<List<VaultItem>?> ReadBackupAsync(string path, string password)
+    {
+        var header = VaultFile.ReadHeader(path);
+        var key = await Task.Run(() => VaultFile.DeriveKey(password, header.Params));
+        try
+        {
+            var (status, data) = VaultFile.Decrypt(header, key);
+            if (status == UnlockStatus.Damaged) throw new InvalidDataException("That backup is damaged.");
+            return status == UnlockStatus.Ok ? data!.Items : null;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    /// <summary>Adds many items at once (importing), with one save.</summary>
+    public static void AddRange(IEnumerable<VaultItem> items)
+    {
+        if (IsLocked) return;
+        _all.AddRange(items);
+        Commit();
+    }
+
+    /// <summary>Saves after items were changed in place (moving folders, breach marks).</summary>
+    public static void SaveChanges() => Commit();
+
     public static void Lock()
     {
         if (Mode == VaultMode.Closed && _key == null) return;
         CloseCore();
         SecureClipboard.ClearNow();
+        Breaches.Clear();
         LockChanged?.Invoke(null, EventArgs.Empty);
     }
 
@@ -298,9 +389,10 @@ public static class Totp
 /// <summary>Copies secrets and clears them from the clipboard again after 30 seconds (if nothing else was copied since).</summary>
 public static class SecureClipboard
 {
-    public const int ClearAfterSeconds = 30;
+    /// <summary>From Settings (0 = never clear).</summary>
+    public static int ClearAfterSeconds => App.Settings.ClipboardSeconds;
     private static string? _copied;
-    private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromSeconds(ClearAfterSeconds) };
+    private static readonly DispatcherTimer Timer = new();
 
     static SecureClipboard()
     {
@@ -314,9 +406,10 @@ public static class SecureClipboard
         {
             System.Windows.Clipboard.SetDataObject(text, false);
             _copied = text;
-            Toaster.Show(secret ? $"{what} copied. It clears from the clipboard in {ClearAfterSeconds} seconds." : $"{what} copied.");
+            bool clears = secret && ClearAfterSeconds > 0;
+            Toaster.Show(clears ? $"{what} copied. It clears from the clipboard in {ClearAfterSeconds} seconds." : $"{what} copied.");
             Timer.Stop();
-            if (secret) Timer.Start();
+            if (clears) { Timer.Interval = TimeSpan.FromSeconds(ClearAfterSeconds); Timer.Start(); }
         }
         catch
         {
@@ -352,6 +445,8 @@ public sealed class SecurityReport
     public IReadOnlyList<VaultItem> Old { get; }
     public IReadOnlyList<VaultItem> No2Fa { get; }
     public IReadOnlyList<VaultItem> Passkeys { get; }
+    /// <summary>Passwords found in known data breaches (after a breach check).</summary>
+    public IReadOnlyList<VaultItem> Breached { get; }
 
     public SecurityReport(IEnumerable<VaultItem> items)
     {
@@ -363,10 +458,11 @@ public sealed class SecurityReport
         Old = Checked.Where(i => i.PasswordChanged is DateTime d && (DateTime.Today - d.Date).TotalDays > OldAfterDays).ToList();
         No2Fa = all.Where(i => i.Kind == ItemKind.Login && i.TotpSecret == null && !i.HasPasskey).ToList();
         Passkeys = all.Where(i => i.HasPasskey).ToList();
+        Breached = Checked.Where(i => Breaches.TimesSeen(i) > 0).ToList();
     }
 
     /// <summary>Items with at least one problem.</summary>
-    public IEnumerable<VaultItem> AtRisk => Weak.Concat(Reused).Concat(Old).Distinct();
+    public IEnumerable<VaultItem> AtRisk => Breached.Concat(Weak).Concat(Reused).Concat(Old).Distinct();
 
     /// <summary>0–100: weak and reused passwords count most, old ones and missing two-step sign-in less.</summary>
     public int Score
@@ -375,7 +471,7 @@ public sealed class SecurityReport
         {
             if (Checked.Count == 0) return 100;
             int logins = Math.Max(1, Checked.Count(i => i.Kind == ItemKind.Login));
-            double penalty = 0.45 * Weak.Count / Checked.Count + 0.30 * Reused.Count / Checked.Count
+            double penalty = 0.6 * Breached.Count / Checked.Count + 0.45 * Weak.Count / Checked.Count + 0.30 * Reused.Count / Checked.Count
                              + 0.15 * Old.Count / Checked.Count + 0.10 * No2Fa.Count / logins;
             return (int)Math.Round(100 * (1 - Math.Min(1, penalty)));
         }
@@ -388,6 +484,7 @@ public sealed class SecurityReport
     /// <summary>Short reasons for one item ("Weak", "Reused 2×", "4 years old").</summary>
     public IEnumerable<string> Issues(VaultItem item)
     {
+        if (Breached.Contains(item)) { int n = Breaches.TimesSeen(item); yield return n == 1 ? "Found in a breach" : $"Found in breaches {n:N0} times"; }
         if (Weak.Contains(item)) yield return "Weak";
         var group = ReusedGroups.FirstOrDefault(g => g.Contains(item));
         if (group != null) yield return $"Reused in {group.Count()} items";

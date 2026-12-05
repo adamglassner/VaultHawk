@@ -12,7 +12,7 @@ namespace VaultHawk.Views;
 public sealed class GeneratorView : UserControl
 {
     /// <summary>Kept for the session, so leaving the page and coming back keeps the settings and history.</summary>
-    private static readonly GeneratorOptions SessionOptions = new();
+    private static GeneratorOptions SessionOptions => App.Settings.Generator;
     private static readonly List<string> History = [];
 
     private readonly TextBlock _output;
@@ -70,6 +70,13 @@ public sealed class GeneratorView : UserControl
         copy.Content = copyRow;
         copy.Click += (_, _) => SecureClipboard.Copy(Current, SessionOptions.Mode == GeneratorMode.Pin ? "PIN" : "Password");
         buttons.Children.Add(copy);
+        var saveAs = new Button { Style = Ui.S("GhostButton"), Margin = new Thickness(8, 0, 0, 0), ToolTip = "Start a new login with this password" };
+        var saveRow = new StackPanel { Orientation = Orientation.Horizontal };
+        saveRow.Children.Add(Ui.Icon(Ic.Add, 14).Also(i => i.Margin = new Thickness(0, 0, 8, 0)));
+        saveRow.Children.Add(new TextBlock { Text = "New login" });
+        saveAs.Content = saveRow;
+        saveAs.Click += (_, _) => MainWindow.Instance?.NewItem(ItemKind.Login, Current);
+        buttons.Children.Add(saveAs);
         DockPanel.SetDock(buttons, Dock.Right);
         outDock.Children.Add(buttons);
         _output = new TextBlock { FontSize = 22, FontFamily = new FontFamily("Cascadia Mono, Consolas"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -95,7 +102,7 @@ public sealed class GeneratorView : UserControl
         hist.Children.Add(Ui.CardHeader(Ic.History, "Generated this session", null,
             new Button { Style = Ui.S("LinkButton"), Content = "Clear" }.Also(b => b.Click += (_, _) => { History.Clear(); BuildHistory(); })));
         hist.Children.Add(_history);
-        hist.Children.Add(Ui.Wrap("Only kept until VaultHawk closes. Saving a generated password straight into a login is coming soon.", muted: true, size: 12, lineHeight: 17).Also(t => t.Margin = new Thickness(0, 12, 0, 0)));
+        hist.Children.Add(Ui.Wrap("Only kept until VaultHawk closes.", muted: true, size: 12, lineHeight: 17).Also(t => t.Margin = new Thickness(0, 12, 0, 0)));
         lower.Children.Add(Ui.Card(hist).At(2));
         root.Children.Add(lower);
 
@@ -113,6 +120,7 @@ public sealed class GeneratorView : UserControl
 
     public void Regenerate()
     {
+        App.Settings.Save();
         Current = PasswordGenerator.Generate(SessionOptions);
         ShowOutput();
         History.Remove(Current);

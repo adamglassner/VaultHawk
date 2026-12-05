@@ -68,9 +68,9 @@ public sealed class VaultView : UserControl
         };
         DockPanel.SetDock(add, Dock.Right);
         titleRow.Children.Add(add);
-        var sort = Ui.SoonButton("Sorting", Ic.Sort, null, "IconButton", "Sort");
-        sort.FontSize = 15;
-        sort.Margin = new Thickness(0, 0, 6, 0);
+        var sort = new Button { Style = Ui.S("IconButton"), Content = Ui.Icon(Ic.Sort, 15), ToolTip = "Sort and filter by folder", Margin = new Thickness(0, 0, 6, 0) };
+        System.Windows.Automation.AutomationProperties.SetName(sort, "Sort");
+        sort.Click += (_, _) => SortMenu(sort);
         DockPanel.SetDock(sort, Dock.Right);
         titleRow.Children.Add(sort);
         var titleStack = new StackPanel();
@@ -157,22 +157,30 @@ public sealed class VaultView : UserControl
     {
         Report = new SecurityReport(Vault.Items);
         Shown = Vault.Items.Where(i => Kinds.InCategory(i, Category) && i.Matches(_search.Text))
-            .OrderBy(i => i.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+            .Where(i => Folder == null || i.Folder == Folder)
+            .ToList();
+        Shown = App.Settings.Sort switch
+        {
+            "used" => Shown.OrderByDescending(i => i.LastUsed).ToList(),
+            "edited" => Shown.OrderByDescending(i => i.Modified).ToList(),
+            "created" => Shown.OrderByDescending(i => i.Created).ToList(),
+            _ => Shown.OrderBy(i => i.Title, StringComparer.CurrentCultureIgnoreCase).ToList(),
+        };
+        string where = Folder != null ? $" in {Folder}" : "";
         _countText.Text = _search.Text.Length > 0
-            ? $"{Shown.Count} of {Vault.Count(Category)} items match"
-            : $"{Shown.Count} item{(Shown.Count == 1 ? "" : "s")}";
+            ? $"{Shown.Count} item{(Shown.Count == 1 ? "" : "s")}{where} match"
+            : $"{Shown.Count} item{(Shown.Count == 1 ? "" : "s")}{where}";
 
         _list.Children.Clear();
         _rows.Clear();
-        char? letter = null;
+        string? group = null;
         foreach (var item in Shown)
         {
-            char first = char.ToUpperInvariant(item.Title[0]);
-            if (!char.IsLetter(first)) first = '#';
-            if (first != letter)
+            string g = GroupOf(item);
+            if (g != group)
             {
-                letter = first;
-                _list.Children.Add(new TextBlock { Text = first.ToString(), Style = Ui.S("SectionLabel"), Margin = new Thickness(14, 12, 0, 4) });
+                group = g;
+                _list.Children.Add(new TextBlock { Text = g, Style = Ui.S("SectionLabel"), Margin = new Thickness(14, 12, 0, 4) });
             }
             var row = ListRow(item);
             _rows[item.Id] = row;
@@ -185,6 +193,62 @@ public sealed class VaultView : UserControl
             : keepSelection && Selected != null ? Shown.FirstOrDefault(i => i.Id == Selected.Id)
             : null;
         Select(want ?? Shown.FirstOrDefault(), scroll: selectId != null);
+    }
+
+    /// <summary>The folder the list is filtered to (null = every folder).</summary>
+    public string? Folder { get; private set; }
+
+    /// <summary>List headings: first letters when sorted by name, otherwise "Today", "This week"…</summary>
+    private static string GroupOf(VaultItem item)
+    {
+        if (App.Settings.Sort == "name")
+        {
+            char first = item.Title.Length > 0 ? char.ToUpperInvariant(item.Title[0]) : '#';
+            return char.IsLetter(first) ? first.ToString() : "#";
+        }
+        var when = App.Settings.Sort switch { "used" => item.LastUsed, "edited" => item.Modified, _ => item.Created };
+        double days = (DateTime.Today - when.Date).TotalDays;
+        return days < 1 ? "TODAY" : days < 7 ? "THIS WEEK" : days < 31 ? "THIS MONTH" : days < 365 ? "THIS YEAR" : "OLDER";
+    }
+
+    private void SortMenu(FrameworkElement anchor)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Sort(string key, string label)
+        {
+            var mi = new MenuItem { Header = Ui.MenuHeader(App.Settings.Sort == key ? Ic.Check : Ic.Sort, label) };
+            mi.Click += (_, _) => SetSort(key);
+            menu.Items.Add(mi);
+        }
+        Sort("name", "Name (A–Z)");
+        Sort("used", "Recently used");
+        Sort("edited", "Recently edited");
+        Sort("created", "Newest first");
+        menu.Items.Add(new Separator());
+        var all = new MenuItem { Header = Ui.MenuHeader(Folder == null ? Ic.Check : Ic.Folder, "All folders") };
+        all.Click += (_, _) => SetFolder(null);
+        menu.Items.Add(all);
+        foreach (var f in Vault.Items.Where(i => Kinds.InCategory(i, Category)).Select(i => i.Folder).Distinct().OrderBy(f => f))
+        {
+            var mi = new MenuItem { Header = Ui.MenuHeader(Folder == f ? Ic.Check : Ic.Folder, f) };
+            var target = f;
+            mi.Click += (_, _) => SetFolder(target);
+            menu.Items.Add(mi);
+        }
+        menu.IsOpen = true;
+    }
+
+    public void SetSort(string key)
+    {
+        App.Settings.Sort = key;
+        App.Settings.Save();
+        Refresh(keepSelection: true);
+    }
+
+    public void SetFolder(string? folder)
+    {
+        Folder = folder;
+        Refresh(keepSelection: true);
     }
 
     private Button ListRow(VaultItem item)
@@ -367,6 +431,8 @@ public sealed class VaultView : UserControl
         }
         Add(Ic.Pencil, "Edit", BeginEdit);
         Add(Ic.Copy, "Duplicate", () => Duplicate(item));
+        Add(Ic.Folder, "Move to folder…", () => MoveToFolder(item));
+        if (item.Kind == ItemKind.Login) Add(Ic.Keyboard, "Auto-type into the last window", () => AutoType.TypeIntoPreviousWindow(item));
         if (item.Secret != null || item.PasswordHistory.Count > 0)
             Add(Ic.History, $"Password history ({item.PasswordHistory.Count})", () => new PasswordHistoryDialog(item).ShowDialog());
         Add(Ic.Team, "Share…", () => Toaster.Soon("Sharing items"));
@@ -387,7 +453,7 @@ public sealed class VaultView : UserControl
     }
 
     /// <summary>Opens the editor on a new, empty item of a kind.</summary>
-    public void BeginNew(ItemKind kind)
+    public void BeginNew(ItemKind kind, string? password = null)
     {
         if (!LeaveEditor()) return;
         var item = new VaultItem
@@ -399,6 +465,7 @@ public sealed class VaultView : UserControl
             Favorite = Category == "favorites",
         };
         item.Color = Kinds.Palette[Random.Shared.Next(Kinds.Palette.Length)];
+        if (password != null) item.Password = password;
         Editor = new ItemEditor(item, isNew: true, EditorSaved, EditorClosed);
         foreach (var row in _rows.Values) row.ClearValue(BackgroundProperty);
         ShowDetail();
@@ -428,6 +495,26 @@ public sealed class VaultView : UserControl
         if (Editor.IsDirty && !Prompts.Confirm("Discard changes?", "You have changes that aren't saved. Leave without saving them?", "Discard")) return false;
         Editor = null;
         return true;
+    }
+
+    private void MoveToFolder(VaultItem item)
+    {
+        var dlg = new MoveFolderDialog(item);
+        if (dlg.ShowDialog() == true && dlg.Folder is { } folder) MoveTo(item, folder);
+    }
+
+    /// <summary>Moves an item to a folder (new folders are made by typing a new name).</summary>
+    public void MoveTo(VaultItem item, string folder)
+    {
+        folder = folder.Trim();
+        if (folder.Length == 0 || folder == item.Folder) return;
+        var copy = item.Clone();
+        copy.Folder = folder;
+        copy.Modified = DateTime.Now;
+        Vault.Upsert(copy);
+        if (Folder != null && Folder != folder) Folder = null;
+        Refresh(keepSelection: false, selectId: copy.Id);
+        Toaster.Show($"{item.Title} moved to {folder}.");
     }
 
     private void Duplicate(VaultItem item)
@@ -589,7 +676,7 @@ public sealed class VaultView : UserControl
         var host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
         var link = Ui.Text(url, size: 14.5, brushKey: "Brush.Accent").Also(t => t.Margin = new Thickness(0, 3, 0, 0));
         return Row("Website", link,
-            ActionButton(Ic.Open, $"Open {host}", () => Toaster.Soon("Opening websites and filling in")),
+            ActionButton(Ic.Open, $"Open {host}", () => { if (Selected != null) Vault.Touch(Selected); Web.Open(url); }),
             ActionButton(Ic.Copy, "Copy website", () => SecureClipboard.Copy(url, "Website", secret: false)));
     }
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (2026-12-04)
+
+Settings, Windows Hello, importing and exporting, breach checks and auto-type.
+
+- **Settings page:** change your master password and key strength (Standard, Strong or Maximum Argon2id), unlock with Windows Hello, lock after 1 minute to 4 hours (or never), lock when Windows locks, on sleep or when minimized, how long copied passwords stay on the clipboard, auto-type keys and sequence, theme, vault file location, and a printable emergency kit.
+- **Windows Hello unlock** (face, fingerprint or PIN): the vault key is wrapped with a Windows Hello key kept in the PC's security chip, plus DPAPI. The master password always works too.
+- **Import** from Chrome, Edge, Firefox, Bitwarden (JSON and CSV), 1Password (.1pux and CSV), KeePass (XML), KeePassXC, LastPass, Dashlane, any CSV with a header row, and VaultHawk backups. A preview shows what was found, flags items already in your vault and lets you pick what to add; afterwards it offers to delete the unencrypted export file.
+- **Export** to an encrypted backup (.vaulthawk, with your master password or its own), JSON or CSV (after re-entering your master password).
+- **Breach checks:** Security › Check now compares your passwords with Have I Been Pwned's list of breached passwords. Only the first 5 characters of each password's SHA-1 hash leave your PC. Breached passwords get their own section and count most in the health score.
+- **Change password** buttons on the Security page open the site's change-password page and the item's editor with a new generated password.
+- **Auto-type:** press Ctrl+Alt+A (or your choice) in any sign-in window and VaultHawk types the matching login; picks from a list when several match. Also from an item's More menu. The Autofill page lets you try the matching.
+- **Vault page:** sorting (name, recently used, recently edited, newest) and a folder filter; Move to folder; Open website now opens it.
+- **Generator:** remembers its settings; New login starts a login with the generated password.
+
 ## 0.2.0 (2026-12-04)
 
 Your own encrypted vault.

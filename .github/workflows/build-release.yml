@@ -125,7 +125,7 @@ jobs:
           make_latest: true
           name: VaultHawk ${{ steps.ver.outputs.version }}
           body: |
-            VaultHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the password manager from Bytehawk Studio. Early preview: your vault is saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id. Add, edit and delete logins, cards, identities, notes, SSH keys, Wi-Fi networks, licenses and bank accounts, with one-time codes, password history, the Trash, the generator and the Security report. Autofill, passkeys, importing, sharing and sync are coming soon. See CHANGELOG.md for what changed.
+            VaultHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the password manager from Bytehawk Studio. Early preview: your vault is saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id, and unlocks with your master password or Windows Hello. Add, edit and organize logins, cards, identities, notes, SSH keys, Wi-Fi networks, licenses and bank accounts; import from browsers and other password managers; encrypted backups; breach checks; auto-type; one-time codes, password history, the Trash, the generator and the Security report. See CHANGELOG.md for what changed.
 
             - **VaultHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **VaultHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `VaultHawk.exe`. No install or .NET needed.

@@ -42,7 +42,13 @@ public partial class MainWindow : Window
             Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
         }
-        SourceInitialized += (_, _) => SystemTheme.ApplyTitleBar(this, App.IsDark);
+        SourceInitialized += (_, _) =>
+        {
+            SystemTheme.ApplyTitleBar(this, App.IsDark);
+            if (!AutoType.Register(this)) Toaster.Show($"Another app is using {App.Settings.AutoTypeHotkey}, so auto-type can't use it. Pick other keys in Settings.");
+        };
+        _foregroundTimer.Tick += (_, _) => { if (!IsActive) AutoType.NoteForeground(); };
+        if (!SelfTest.IsRunning && !Screenshots.IsRunning) _foregroundTimer.Start();
         UpdateThemeButton();
         RestorePlacement();
 
@@ -95,6 +101,9 @@ public partial class MainWindow : Window
             "generator" => new GeneratorView(),
             "security" => new SecurityView(),
             "trash" => new TrashView(),
+            "settings" => new SettingsView(),
+            "import" => new ImportExportView(),
+            "autofill" => new AutofillView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -206,14 +215,14 @@ public partial class MainWindow : Window
         {
             StatusTitle.Text = Vault.SaveError == null ? "Encrypted vault" : "Not saved";
             StatusText.Text = Vault.SaveError == null
-                ? $"Saved on this PC with AES-256 and Argon2id. Locks after {AutoLockMinutes} minutes idle."
+                ? "Saved on this PC with AES-256 and Argon2id. " + (AutoLockMinutes > 0 ? $"Locks after {AutoLockMinutes} minutes idle." : "Auto-lock is off.")
                 : "The last change couldn't be saved: " + Vault.SaveError;
         }
     }
 
     // ----- Auto-lock -----
 
-    public const int AutoLockMinutes = 15;
+    private static int AutoLockMinutes => App.Settings.AutoLockMinutes;
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(20) };
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -231,7 +240,7 @@ public partial class MainWindow : Window
 
     private void IdleTick(object? sender, EventArgs e)
     {
-        if (Vault.Mode == VaultMode.File && IdleTime() >= TimeSpan.FromMinutes(AutoLockMinutes))
+        if (Vault.Mode == VaultMode.File && AutoLockMinutes > 0 && IdleTime() >= TimeSpan.FromMinutes(AutoLockMinutes))
         {
             Vault.Lock();
             Toaster.Show($"Locked after {AutoLockMinutes} minutes without use.");
@@ -241,14 +250,23 @@ public partial class MainWindow : Window
     private void OnSessionSwitch(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
     {
         // Lock when Windows locks, the PC sleeps or someone switches user.
+        if (!App.Settings.LockOnWindowsLock) return;
         if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)
             Dispatcher.BeginInvoke(new Action(() => { if (Vault.Mode == VaultMode.File) Vault.Lock(); }));
     }
 
     private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
-        if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend && App.Settings.LockOnSleep)
             Dispatcher.BeginInvoke(new Action(() => { if (Vault.Mode == VaultMode.File) Vault.Lock(); }));
+    }
+
+    private readonly DispatcherTimer _foregroundTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized && App.Settings.LockOnMinimize && Vault.Mode == VaultMode.File) Vault.Lock();
     }
 
     // ----- Dialogs -----
@@ -305,13 +323,13 @@ public partial class MainWindow : Window
     private void AllItems_Click(object sender, RoutedEventArgs e) => OpenCategory("all");
 
     /// <summary>Opens the Vault page (on that kind's category unless the current one fits) with a new item in the editor.</summary>
-    public void NewItem(ItemKind kind)
+    public void NewItem(ItemKind kind, string? password = null)
     {
         if (CurrentPage is VaultView current && !current.LeaveEditor()) return;
         var key = Kinds.Of(kind).Key;
         if (Category != "all" && Category != key) Category = key;
         OpenCategory(Category, SelectedItemId);
-        if (CurrentPage is VaultView v) v.BeginNew(kind);
+        if (CurrentPage is VaultView v) v.BeginNew(kind, password);
     }
 
     private void Search_Click(object sender, MouseButtonEventArgs e) => FocusSearch();
@@ -432,6 +450,8 @@ public partial class MainWindow : Window
         Vault.Changed -= OnVaultChanged;
         Vault.LockChanged -= OnLockChanged;
         _idleTimer.Stop();
+        _foregroundTimer.Stop();
+        AutoType.Unregister();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         base.OnClosed(e);

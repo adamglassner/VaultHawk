@@ -76,6 +76,233 @@ public sealed class PasswordHistoryDialog : DialogShell
     protected override string? TrySave() => null;
 }
 
+/// <summary>Move an item to a folder: pick one, or type a new name.</summary>
+public sealed class MoveFolderDialog : DialogShell
+{
+    private readonly ComboBox _folder = new() { IsEditable = true };
+    public string? Folder { get; private set; }
+
+    public MoveFolderDialog(VaultItem item)
+        : base("Move to folder", $"Move {item.Title} to another folder. Type a new name to make a new folder.", allowDelete: false, "Move", width: 440)
+    {
+        HeaderGlyph = Ic.Folder;
+        foreach (var f in Vault.Folders) _folder.Items.Add(f);
+        _folder.Text = item.Folder;
+        AddField("Folder", _folder, required: true);
+        Loaded += (_, _) => _folder.Focus();
+    }
+
+    protected override string? TrySave()
+    {
+        Folder = _folder.Text.Trim();
+        return Folder.Length == 0 ? "Pick or type a folder." : null;
+    }
+}
+
+/// <summary>Change the master password and/or the key strength. Re-encrypts the vault.</summary>
+public sealed class ChangePasswordDialog : DialogShell
+{
+    private readonly PasswordBox _current = new(), _new = new(), _confirm = new();
+    private readonly WrapPanel _strength;
+    private readonly ContentControl _meter = new() { Focusable = false, Margin = new Thickness(0, -6, 0, 12) };
+
+    public ChangePasswordDialog()
+        : base("Change master password", "Re-encrypts your vault with a new master password or key strength. Leave the new password empty to keep the one you have.", allowDelete: false, "Change", width: 520)
+    {
+        HeaderGlyph = Ic.KeyReset;
+        AddField("Current master password", _current, required: true);
+        AddField("New master password", _new, $"At least {Vault.MinPasswordLength} characters.");
+        _new.PasswordChanged += (_, _) => _meter.Content = _new.Password.Length == 0 ? null : Ui.StrengthMeter(PasswordStrength.Rate(_new.Password), 160);
+        Body.Children.Add(_meter);
+        AddField("Type the new password again", _confirm);
+        string current = Vault.KeySettings?.PresetName ?? "Standard";
+        _strength = Chips(KdfParams.Presets.Select(p => p.Name), KdfParams.Presets.Any(p => p.Name == current) ? current : "Standard");
+        AddField("Key strength", _strength, string.Join("\n", KdfParams.Presets.Select(p => $"{p.Name}: {p.Note}")));
+        Body.Children.Add(Ui.Wrap("Windows Hello unlock is turned off when you change this; turn it back on in Settings afterwards. Old copies of the vault (vault.vaulthawk.bak, backups) still open with the old password.", muted: true, size: 12, lineHeight: 17)
+            .Also(t => t.Margin = new Thickness(0, 0, 0, 10)));
+        Loaded += (_, _) => _current.Focus();
+    }
+
+    protected override string? TrySave()
+    {
+        if (_current.Password.Length == 0) return "Enter your current master password.";
+        if (_new.Password.Length > 0) return Vault.CheckNewPassword(_new.Password, _confirm.Password);
+        if (_confirm.Password.Length > 0) return "The two new passwords don't match.";
+        return null;
+    }
+
+    protected override Task<string?>? SaveAsync()
+    {
+        string newPassword = _new.Password.Length > 0 ? _new.Password : _current.Password;
+        return Vault.ChangeMasterPasswordAsync(_current.Password, newPassword, KdfParams.FromPreset(Selected(_strength) ?? "Standard"));
+    }
+}
+
+/// <summary>Asks for the master password again before something sensitive (exporting unencrypted).</summary>
+public sealed class ConfirmPasswordDialog : DialogShell
+{
+    private readonly PasswordBox _password = new();
+
+    public ConfirmPasswordDialog(string title, string message, string confirmText)
+        : base(title, message, allowDelete: false, confirmText, width: 480)
+    {
+        HeaderGlyph = Ic.ShieldLock;
+        AddField("Master password", _password, required: true);
+        Loaded += (_, _) => _password.Focus();
+    }
+
+    protected override string? TrySave() => _password.Password.Length == 0 ? "Enter your master password." : null;
+
+    protected override Task<string?>? SaveAsync() => Check();
+
+    private async Task<string?> Check() => await Vault.CheckPasswordAsync(_password.Password) ? null : "That password isn't right.";
+}
+
+/// <summary>Picks the password for an encrypted backup: the master password, or a different one.</summary>
+public sealed class BackupPasswordDialog : DialogShell
+{
+    private readonly PasswordBox _current = new(), _new = new(), _confirm = new();
+    private readonly CheckBox _different = new() { Content = "Use a different password for this backup" };
+    private readonly FrameworkElement _newRow, _confirmRow;
+    public string? Password { get; private set; }
+
+    public BackupPasswordDialog()
+        : base("Encrypted backup", "Saves a copy of your vault, encrypted the same way, to open later with Import & export or as a vault file.", allowDelete: false, "Save backup", width: 500)
+    {
+        HeaderGlyph = Ic.ShieldLock;
+        AddField("Your master password", _current, required: true);
+        Body.Children.Add(_different.Also(c => c.Margin = new Thickness(0, 0, 0, 12)));
+        AddField("Backup password", _new);
+        AddField("Type it again", _confirm);
+        _newRow = (FrameworkElement)Body.Children[^2];
+        _confirmRow = (FrameworkElement)Body.Children[^1];
+        _newRow.Visibility = _confirmRow.Visibility = Visibility.Collapsed;
+        _different.Checked += (_, _) => _newRow.Visibility = _confirmRow.Visibility = Visibility.Visible;
+        _different.Unchecked += (_, _) => _newRow.Visibility = _confirmRow.Visibility = Visibility.Collapsed;
+        Loaded += (_, _) => _current.Focus();
+    }
+
+    protected override string? TrySave()
+    {
+        if (_current.Password.Length == 0) return "Enter your master password.";
+        if (_different.IsChecked == true) return Vault.CheckNewPassword(_new.Password, _confirm.Password);
+        return null;
+    }
+
+    protected override Task<string?>? SaveAsync() => Check();
+
+    private async Task<string?> Check()
+    {
+        if (!await Vault.CheckPasswordAsync(_current.Password)) return "That password isn't right.";
+        Password = _different.IsChecked == true ? _new.Password : _current.Password;
+        return null;
+    }
+}
+
+/// <summary>The password of a VaultHawk backup being imported.</summary>
+public sealed class OpenBackupDialog : DialogShell
+{
+    private readonly PasswordBox _password = new();
+    private readonly string _path;
+    public List<VaultItem>? Items { get; private set; }
+
+    public OpenBackupDialog(string path)
+        : base("Open backup", $"Enter the password for {System.IO.Path.GetFileName(path)}.", allowDelete: false, "Open", width: 480)
+    {
+        _path = path;
+        HeaderGlyph = Ic.ShieldLock;
+        AddField("Backup password", _password, required: true);
+        Loaded += (_, _) => _password.Focus();
+    }
+
+    protected override string? TrySave() => _password.Password.Length == 0 ? "Enter the backup's password." : null;
+
+    protected override Task<string?>? SaveAsync() => Open();
+
+    private async Task<string?> Open()
+    {
+        try
+        {
+            Items = await Vault.ReadBackupAsync(_path, _password.Password);
+            return Items == null ? "That password isn't right." : null;
+        }
+        catch (Exception ex) { return ex.Message; }
+    }
+}
+
+/// <summary>Which login to auto-type, when the window title matches more than one (or none). Floats over every app.</summary>
+public sealed class AutoTypePicker : DialogShell
+{
+    private readonly TextBox _search = new();
+    private readonly StackPanel _list = new();
+    private readonly List<VaultItem> _items;
+    private VaultItem? _highlight;
+    public VaultItem? Chosen { get; private set; }
+
+    public AutoTypePicker(string windowTitle, List<VaultItem> items)
+        : base("Auto-type", windowTitle.Length > 0 ? $"Pick the login to type into \"{windowTitle}\"." : "Pick the login to type.", allowDelete: false, "Type it", width: 500)
+    {
+        _items = items;
+        HeaderGlyph = Ic.Keyboard;
+        Owner = null;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = true;
+        ShowInTaskbar = true;
+        AddField("Search", _search);
+        _search.TextChanged += (_, _) => Build();
+        _search.PreviewKeyDown += (_, e) =>
+        {
+            var shown = Shown().ToList();
+            if (e.Key is System.Windows.Input.Key.Down or System.Windows.Input.Key.Up && shown.Count > 0)
+            {
+                int i = _highlight == null ? -1 : shown.IndexOf(_highlight);
+                _highlight = shown[Math.Clamp(i + (e.Key == System.Windows.Input.Key.Down ? 1 : -1), 0, shown.Count - 1)];
+                Build();
+                e.Handled = true;
+            }
+            else if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                Chosen = _highlight ?? shown.FirstOrDefault();
+                if (Chosen != null) DialogResult = true;
+                e.Handled = true;
+            }
+        };
+        Body.Children.Add(_list);
+        Build();
+        Loaded += (_, _) => { Activate(); _search.Focus(); };
+    }
+
+    private IEnumerable<VaultItem> Shown() => _items.Where(i => i.Matches(_search.Text)).Take(8);
+
+    private void Build()
+    {
+        _list.Children.Clear();
+        var shown = Shown().ToList();
+        if (_highlight == null || !shown.Contains(_highlight)) _highlight = shown.FirstOrDefault();
+        foreach (var item in shown)
+        {
+            var row = new DockPanel();
+            row.Children.Add(Ui.Monogram(item, 30).Also(m => { m.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(m, Dock.Left); }));
+            var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            t.Children.Add(Ui.Text(item.Title, size: 14, weight: FontWeights.SemiBold));
+            t.Children.Add(Ui.Text(item.Subtitle, muted: true, size: 12));
+            row.Children.Add(t);
+            var b = new Button { Style = Ui.S("BaseButton"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 1, 0, 1) };
+            if (item == _highlight) b.SetResourceReference(BackgroundProperty, "Brush.RowSelected");
+            var target = item;
+            b.Click += (_, _) => { Chosen = target; DialogResult = true; };
+            _list.Children.Add(b);
+        }
+        if (shown.Count == 0) _list.Children.Add(Ui.Text("No logins match.", muted: true));
+    }
+
+    protected override string? TrySave()
+    {
+        Chosen = _highlight;
+        return Chosen == null ? "Pick a login." : null;
+    }
+}
+
 /// <summary>Shortcuts for the dialogs used around the app. The self-test never shows dialogs.</summary>
 public static class Prompts
 {

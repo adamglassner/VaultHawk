@@ -277,6 +277,159 @@ public static class SelfTest
             Expect(VaultFile.ReadHeader(Vault.FilePath).Data.Length > 0 && Vault.SaveError == null, "save error");
         });
 
+        await Check("change master password and key strength", async () =>
+        {
+            Expect(await Vault.CheckPasswordAsync("otter-lamp-violet-canyon") && !await Vault.CheckPasswordAsync("nope"), "check password");
+            Expect(await Vault.ChangeMasterPasswordAsync("wrong one", "heron-maple-quartz-lantern", KdfParams.NewForTests()) != null, "changed with the wrong current password");
+            Expect(await Vault.ChangeMasterPasswordAsync("otter-lamp-violet-canyon", "heron-maple-quartz-lantern", KdfParams.NewForTests()) == null, "change failed");
+            int count = Vault.Items.Count;
+            Vault.Lock();
+            await Idle();
+            var lv = FindLock(window)!;
+            Expect(await lv.UnlockAsync("otter-lamp-violet-canyon") != null, "old password still works");
+            Expect(await lv.UnlockAsync("heron-maple-quartz-lantern") == null && Vault.Items.Count == count, "new password doesn't work");
+            LockView.ResetFailures();
+            Expect(KdfParams.FromPreset("Strong").MemoryKiB == 262144 && KdfParams.FromPreset("Standard").PresetName == "Standard", "presets");
+            Expect(!WindowsHello.IsEnabled, "Windows Hello shouldn't be on in tests");
+        });
+
+        await Check("import every format, with duplicates, into the saved vault", async () =>
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "VaultHawk-import-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(dir);
+            string F(string name, string text) { var p = Path.Combine(dir, name); File.WriteAllText(p, text); return p; }
+
+            var chrome = Importer.Read(F("chrome.csv", "name,url,username,password,note\r\nexample.com,https://example.com/login,me@example.com,\"pa,ss\"\"word\",\"line one\nline two\"\r\n,https://other.example,,,\r\n"));
+            Expect(chrome.Source == "Chrome or Edge" && chrome.Items.Count == 2, $"chrome {chrome.Source} {chrome.Items.Count}");
+            Expect(chrome.Items[0].Password == "pa,ss\"word" && chrome.Items[0].Notes == "line one\nline two" && chrome.Items[1].Title == "other.example", "chrome fields");
+            var firefox = Importer.Read(F("ff.csv", "\"url\",\"username\",\"password\",\"httpRealm\",\"formActionOrigin\",\"guid\",\"timeCreated\",\"timeLastUsed\",\"timePasswordChanged\"\n\"https://fox.example\",\"fox\",\"Fox-Pass-123\",,\"https://fox.example\",\"{x}\",\"1\",\"2\",\"3\"\n"));
+            Expect(firefox.Source == "Firefox" && firefox.Items.Single().Fields.Count == 0 && firefox.Items[0].Username == "fox", "firefox");
+            var lastpass = Importer.Read(F("lp.csv", "url,username,password,totp,extra,name,grouping,fav\nhttps://lp.example,lpuser,LpPass!9,JBSWY3DPEHPK3PXP,,LP Site,Work,1\nhttp://sn,,,,Secret note text,My note,Personal,0\n"));
+            Expect(lastpass.Source == "LastPass" && lastpass.Items[0].TotpSecret == "JBSWY3DPEHPK3PXP" && lastpass.Items[0].Favorite && lastpass.Items[0].Folder == "Work" && lastpass.Items[1].Kind == ItemKind.Note, "lastpass");
+            var semi = Importer.Read(F("semi.csv", "Title;Username;Password;URL;Notes;Group\nSemi;u;p4ssw0rd!;semi.example;n;Home\n"));
+            Expect(semi.Items.Single().Folder == "Home" && semi.Items[0].Website == "semi.example", "semicolon CSV");
+
+            var bw = Importer.Read(F("bw.json", """
+                {"encrypted":false,"folders":[{"id":"f1","name":"Banking"}],"items":[
+                 {"type":1,"name":"BW Login","folderId":"f1","favorite":true,"notes":"n","login":{"username":"bw","password":"Bw-Pass-1","totp":"otpauth://totp/x?secret=JBSWY3DPEHPK3PXP","uris":[{"uri":"https://bw.example"},{"uri":"https://bw2.example"}]},"fields":[{"name":"PIN","value":"1234","type":1}]},
+                 {"type":3,"name":"BW Card","card":{"cardholderName":"A B","number":"4111111111111111","expMonth":"8","expYear":"2030","code":"123"}},
+                 {"type":4,"name":"BW Identity","identity":{"firstName":"Ann","lastName":"Lee","email":"ann@example.com","city":"Town"}},
+                 {"type":2,"name":"BW Note","notes":"secret"}]}
+                """));
+            Expect(bw.Source == "Bitwarden" && bw.Items.Count == 4, "bitwarden count");
+            var bl = bw.Items[0];
+            Expect(bl.Folder == "Banking" && bl.Favorite && bl.TotpSecret == "JBSWY3DPEHPK3PXP" && bl.Fields.Any(f => f.Label == "PIN" && f.Secret) && bl.Fields.Any(f => f.Value == "https://bw2.example"), "bitwarden login");
+            Expect(bw.Items[1].Subtitle == "•••• 1111" && bw.Items[1].Fields.First(f => f.Label == "Expires").Value == "08 / 2030", "bitwarden card");
+            Expect(bw.Items[2].Fields.First(f => f.Label == "Full name").Value == "Ann Lee" && bw.Items[3].Kind == ItemKind.Note, "bitwarden identity/note");
+
+            var kp = Importer.Read(F("kp.xml", """
+                <KeePassFile><Root><Group><Name>Root</Name>
+                  <Entry><String><Key>Title</Key><Value>KP Entry</Value></String><String><Key>UserName</Key><Value>kp</Value></String><String><Key>Password</Key><Value ProtectInMemory="True">Kp-Pass-1</Value></String><String><Key>URL</Key><Value>https://kp.example</Value></String><String><Key>Security Q</Key><Value ProtectInMemory="True">blue</Value></String></Entry>
+                  <Group><Name>Email</Name><Entry><String><Key>Title</Key><Value>Mail</Value></String><String><Key>Password</Key><Value>m</Value></String></Entry></Group>
+                  <Group><Name>Recycle Bin</Name><Entry><String><Key>Title</Key><Value>Deleted</Value></String></Entry></Group>
+                </Group></Root></KeePassFile>
+                """));
+            Expect(kp.Items.Count == 2 && kp.Items[0].Fields.Single().Secret && kp.Items[1].Folder == "Email", "keepass xml");
+
+            string pux = Path.Combine(dir, "export.1pux");
+            using (var zip = System.IO.Compression.ZipFile.Open(pux, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                var e = zip.CreateEntry("export.data");
+                using var w = new StreamWriter(e.Open());
+                w.Write("""
+                    {"accounts":[{"vaults":[{"attrs":{"name":"Private"},"items":[
+                      {"favIndex":1,"categoryUuid":"001","overview":{"title":"1P Login","url":"https://op.example","tags":["a"]},"details":{"loginFields":[{"designation":"username","value":"op"},{"designation":"password","value":"Op-Pass-1"}],"notesPlain":"hi","sections":[{"fields":[{"title":"one-time password","value":{"totp":"JBSWY3DPEHPK3PXP"}},{"title":"recovery","value":{"concealed":"r3c0v3ry"}}]}]}},
+                      {"categoryUuid":"003","overview":{"title":"1P Note"},"details":{"notesPlain":"note body"}}]}]}]}
+                    """);
+            }
+            var op = Importer.Read(pux);
+            Expect(op.Items.Count == 2 && op.Items[0].TotpSecret == "JBSWY3DPEHPK3PXP" && op.Items[0].Password == "Op-Pass-1" && op.Items[0].Fields.Single().Secret && op.Items[1].Kind == ItemKind.Note, "1pux");
+
+            // Our own JSON and CSV round trips
+            string json = Path.Combine(dir, "vh.json");
+            Importer.WriteJson(json, bw.Items);
+            var back = Importer.Read(json);
+            Expect(back.Source == "VaultHawk" && back.Items.Count == 4 && back.Items[1].Fields.Count == bw.Items[1].Fields.Count, "VaultHawk JSON round trip");
+            string csv = Path.Combine(dir, "vh.csv");
+            Importer.WriteCsv(csv, bw.Items);
+            var csvBack = Importer.Read(csv);
+            Expect(csvBack.Items.Count == 4 && csvBack.Items[0].Password == "Bw-Pass-1", "VaultHawk CSV round trip");
+
+            // Encrypted backup
+            string bak = Path.Combine(dir, "backup.vaulthawk");
+            await Vault.WriteBackupAsync(bak, "backup-pass-phrase-77", Vault.Items);
+            Expect(await Vault.ReadBackupAsync(bak, "wrong") == null, "backup opened with the wrong password");
+            Expect((await Vault.ReadBackupAsync(bak, "backup-pass-phrase-77"))!.Count == Vault.Items.Count, "backup round trip");
+
+            // Through the page: import, duplicates skipped the second time
+            window.GoTo("import", force: true);
+            await Idle();
+            var page = window.CurrentPage as ImportExportView ?? throw new InvalidOperationException("Import page not shown");
+            int before = Vault.Items.Count;
+            Expect(await page.LoadFileAsync(Path.Combine(dir, "bw.json")) == null && page.Pending!.Items.Count == 4, "load");
+            Expect(page.ImportNow() == 4 && Vault.Items.Count == before + 4 && Vault.Items.Any(i => i.Title == "BW Login" && i.Folder == "Banking"), "import");
+            Expect(await page.LoadFileAsync(Path.Combine(dir, "bw.json")) == null, "load again");
+            Expect(page.ImportNow() == 0 && Vault.Items.Count == before + 4, "duplicates should be skipped");
+            Expect(await page.LoadFileAsync(bak, "backup-pass-phrase-77") == null && page.Pending!.Source == "VaultHawk backup", "load backup");
+            try { Importer.Read(F("bad.csv", "a,b,c\n1,2,3\n")); Expect(false, "a CSV without useful columns was accepted"); } catch (InvalidDataException) { }
+            Directory.Delete(dir, true);
+        });
+
+        await Check("breach check (k-anonymity, fake service)", async () =>
+        {
+            var seen = new List<string>();
+            var leaked = new Dictionary<string, int> { [Breaches.Sha1Hex("password")] = 3861493, [Breaches.Sha1Hex("Kept-Across-Locks-77!")] = 2 };
+            Breaches.FetchRange = prefix =>
+            {
+                seen.Add(prefix);
+                var lines = leaked.Where(kv => kv.Key.StartsWith(prefix)).Select(kv => $"{kv.Key[5..]}:{kv.Value}")
+                    .Append("0000000000000000000000000000000000A:0");
+                return Task.FromResult(string.Join("\r\n", lines));
+            };
+            Expect(Breaches.Sha1Hex("password") == "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", "sha1");
+            Expect(await Breaches.CountAsync("password") == 3861493 && await Breaches.CountAsync("not-leaked-at-all") == 0, "count");
+            Expect(seen.All(p => p.Length == 5), "more than 5 hash characters were sent");
+            window.GoTo("security", force: true);
+            await Idle();
+            var sec = (SecurityView)window.CurrentPage!;
+            Expect(await sec.RunBreachCheckAsync() == null, "check failed");
+            await Idle();
+            var r = new SecurityReport(Vault.Items);
+            Expect(r.Breached.Count == 1 && r.Breached[0].Title == "Test login" && r.Issues(r.Breached[0]).First().StartsWith("Found in"), "breached item");
+            Expect(((SecurityView)window.CurrentPage!).Sections.Contains("Found in data breaches"), "breach section");
+            Breaches.FetchRange = _ => throw new System.Net.Http.HttpRequestException("offline");
+            Expect(await Breaches.CheckAllAsync(Vault.Items) != null, "offline should report an error");
+            Breaches.Clear();
+        });
+
+        await Check("folders, sorting, auto-type matching, website safety", async () =>
+        {
+            window.OpenCategory("all");
+            await Idle();
+            var v = (VaultView)window.CurrentPage!;
+            var item = Vault.Items.First(i => i.Title == "Harbor Webmail");
+            v.MoveTo(item, "Mail stuff");
+            Expect(Vault.Find(item.Id)!.Folder == "Mail stuff" && v.Selected?.Id == item.Id, "move to folder");
+            v.SetFolder("Mail stuff");
+            Expect(v.Shown.Count == 1, "folder filter");
+            v.SetFolder(null);
+            v.SetSort("edited");
+            Expect(v.Shown[0].Id == item.Id, "recently edited should be first");
+            v.SetSort("name");
+            Expect(v.Shown.Select(i => i.Title).SequenceEqual(v.Shown.Select(i => i.Title).OrderBy(t => t, StringComparer.CurrentCultureIgnoreCase)), "name sort");
+
+            var logins = Vault.Items;
+            Expect(AutoType.Match("Inbox · Harbor Webmail - Google Chrome", logins).FirstOrDefault()?.Id == item.Id, "match by name");
+            Expect(AutoType.Match("Sign in - mail.harbor.example — Mozilla Firefox", logins).FirstOrDefault()?.Id == item.Id, "match by host");
+            Expect(AutoType.Match("Untitled - Notepad", logins).Count == 0, "no match");
+            var steps = AutoType.Parse("{USERNAME}{TAB}{PASSWORD}{DELAY 200}x{ENTER}", Vault.Find(item.Id)!);
+            Expect(steps.Count == 6 && steps[0] == ("text", "harbor@example.com") && steps[1] == ("key", "tab") && steps[3] == ("delay", "200") && steps[4] == ("text", "x"), "sequence");
+            Expect(AutoType.ParseHotkey("Ctrl+Shift+Alt+V") == (0x7u, (uint)'V'), "hotkey");
+
+            Expect(!Web.Open("javascript:alert(1)") && !Web.Open("file:///C:/Windows") && Web.Open("example.com") && Web.LastOpened == "https://example.com/", "website schemes");
+            Expect(EmergencyKit.Build().Contains("vault.vaulthawk"), "emergency kit");
+        });
+
         await Check("sample vault opens from the lock screen", async () =>
         {
             Vault.Lock();

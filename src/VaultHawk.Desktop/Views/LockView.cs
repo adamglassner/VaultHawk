@@ -115,11 +115,25 @@ public sealed class LockView : UserControl
 
         if (!create)
         {
-            var hello = Ui.SoonButton("Unlocking with Windows Hello", Ic.Fingerprint, "Use Windows Hello");
-            hello.HorizontalAlignment = HorizontalAlignment.Stretch;
-            hello.Margin = new Thickness(0, 10, 0, 0);
-            hello.Padding = new Thickness(18, 10, 18, 10);
-            sp.Children.Add(hello);
+            if (WindowsHello.IsEnabled)
+            {
+                var hello = new Button { Style = Ui.S("GhostButton"), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(18, 10, 18, 10) };
+                var hr = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                hr.Children.Add(Ui.Icon(Ic.Fingerprint, 15).Also(i => i.Margin = new Thickness(0, 0, 9, 0)));
+                hr.Children.Add(new TextBlock { Text = "Use Windows Hello" });
+                hello.Content = hr;
+                hello.Click += async (_, _) =>
+                {
+                    if (_busy) return;
+                    SetBusy(true, "Waiting for Windows Hello…");
+                    string? error;
+                    try { error = await WindowsHello.UnlockAsync(); }
+                    finally { SetBusy(false, "Unlock"); }
+                    if (error != null && IsLoaded) ShowError(error);
+                };
+                System.Windows.Automation.AutomationProperties.SetName(hello, "Use Windows Hello");
+                sp.Children.Add(hello);
+            }
         }
 
         var note = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 20, 0, 0) };
