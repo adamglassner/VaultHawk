@@ -12,7 +12,7 @@ public static class SampleVault
 
     private static DateTime Ago(int days, int hour = 10) => DateTime.Today.AddDays(-days).AddHours(hour);
 
-    public static IReadOnlyList<VaultItem> Build() =>
+    public static List<VaultItem> Build() =>
     [
         new()
         {

@@ -1,51 +1,219 @@
+using System.IO;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using VaultHawk.Models;
 
 namespace VaultHawk.Services;
 
+public enum VaultMode { Closed, Sample, File }
+
 /// <summary>
-/// The open vault. In this preview it's the in-memory sample vault, rebuilt on every start; nothing is written to disk.
-/// Real storage (an encrypted vault file unlocked with the master password) is coming soon.
+/// The open vault. Either your own encrypted vault file (see <see cref="VaultFile"/>) or the made-up sample vault,
+/// which lives in memory only and is never saved. Locking forgets the key and every item.
 /// </summary>
 public static class Vault
 {
-    public static IReadOnlyList<VaultItem> Items { get; private set; } = SampleVault.Build();
+    public const int TrashDays = 30;
+    public const int MinPasswordLength = 10;
 
-    /// <summary>True while the lock screen is showing.</summary>
-    public static bool IsLocked { get; private set; } = true;
+    private static List<VaultItem> _all = [];
+    private static byte[]? _key;
+    private static KdfParams? _params;
+    private static DateTime _created = DateTime.Now;
+
+    /// <summary>Where the vault file lives. The self-test and screenshots point this at a temporary folder.</summary>
+    public static string FilePath { get; set; } = Path.Combine(AppSettings.Root, "vault.vaulthawk");
+
+    public static bool FileExists => File.Exists(FilePath);
+
+    public static VaultMode Mode { get; private set; } = VaultMode.Closed;
+    public static bool IsLocked => Mode == VaultMode.Closed;
+    public static bool IsSample => Mode == VaultMode.Sample;
+
+    /// <summary>Items in the vault (not in the Trash).</summary>
+    public static IReadOnlyList<VaultItem> Items { get; private set; } = [];
+
+    /// <summary>Items in the Trash, newest first.</summary>
+    public static IReadOnlyList<VaultItem> Trashed => _all.Where(i => i.Deleted != null).OrderByDescending(i => i.Deleted).ToList();
 
     public static event EventHandler? LockChanged;
 
-    /// <summary>Raised when an item changes (favorite toggled), so lists and the sidebar counts refresh.</summary>
+    /// <summary>Raised whenever items change, so lists and the sidebar counts refresh.</summary>
     public static event EventHandler? Changed;
 
-    public static void Unlock()
+    /// <summary>Set when the last save failed (shown on Home and retried on the next change).</summary>
+    public static string? SaveError { get; private set; }
+
+    // ----- Opening and locking -----
+
+    public static void OpenSample()
     {
-        IsLocked = false;
+        CloseCore();
+        _all = SampleVault.Build();
+        Mode = VaultMode.Sample;
+        Refresh();
         LockChanged?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>Checks a new master password. Returns why it isn't good enough, or null.</summary>
+    public static string? CheckNewPassword(string password, string confirm)
+    {
+        if (password.Length < MinPasswordLength) return $"Use at least {MinPasswordLength} characters.";
+        if (PasswordStrength.Rate(password).Score < 2) return "That password is too easy to guess. Try a few random words together.";
+        if (password != confirm) return "The two passwords don't match.";
+        return null;
+    }
+
+    /// <summary>Creates a new, empty vault file with this master password and opens it.</summary>
+    public static async Task CreateAsync(string password, KdfParams? kdf = null)
+    {
+        var p = kdf ?? KdfParams.NewDefault();
+        var key = await Task.Run(() => VaultFile.DeriveKey(password, p));
+        CloseCore();
+        _key = key;
+        _params = p;
+        _created = DateTime.Now;
+        _all = [];
+        Mode = VaultMode.File;
+        VaultFile.Write(FilePath, p, key, Snapshot());
+        Refresh();
+        LockChanged?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>Opens the vault file with the master password.</summary>
+    public static async Task<(UnlockStatus Status, string? Error)> UnlockAsync(string password)
+    {
+        VaultHeader header;
+        try { header = VaultFile.ReadHeader(FilePath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            return (UnlockStatus.Damaged, ex is InvalidDataException ? ex.Message : "VaultHawk couldn't read the vault file: " + ex.Message);
+        }
+        var key = await Task.Run(() => VaultFile.DeriveKey(password, header.Params));
+        var (status, data) = VaultFile.Decrypt(header, key);
+        if (status != UnlockStatus.Ok || data == null)
+        {
+            CryptographicOperations.ZeroMemory(key);
+            return (status, status == UnlockStatus.WrongPassword ? "That password isn't right." : "The vault file is damaged. A backup copy is kept next to it as vault.vaulthawk.bak.");
+        }
+        CloseCore();
+        _key = key;
+        _params = header.Params;
+        _created = data.Created;
+        _all = data.Items;
+        Mode = VaultMode.File;
+        // Clear out items that have been in the Trash for over 30 days.
+        if (_all.RemoveAll(i => i.Deleted is DateTime d && (DateTime.Now - d).TotalDays > TrashDays) > 0) Save();
+        Refresh();
+        LockChanged?.Invoke(null, EventArgs.Empty);
+        return (UnlockStatus.Ok, null);
     }
 
     public static void Lock()
     {
-        IsLocked = true;
+        if (Mode == VaultMode.Closed && _key == null) return;
+        CloseCore();
         SecureClipboard.ClearNow();
         LockChanged?.Invoke(null, EventArgs.Empty);
     }
 
-    public static VaultItem? Find(string id) => Items.FirstOrDefault(i => i.Id == id);
+    private static void CloseCore()
+    {
+        if (_key != null) CryptographicOperations.ZeroMemory(_key);
+        _key = null;
+        _params = null;
+        _all = [];
+        Items = [];
+        SaveError = null;
+        Mode = VaultMode.Closed;
+    }
+
+    // ----- Saving -----
+
+    private static VaultData Snapshot() => new() { Created = _created, Modified = DateTime.Now, Items = _all };
+
+    /// <summary>Writes the vault file (does nothing for the sample vault). Returns false if it couldn't be saved.</summary>
+    public static bool Save()
+    {
+        if (Mode != VaultMode.File || _key == null || _params == null) return true;
+        try
+        {
+            VaultFile.Write(FilePath, _params, _key, Snapshot());
+            SaveError = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SaveError = ex.Message;
+            Toaster.Show("Couldn't save the vault: " + ex.Message);
+            return false;
+        }
+    }
+
+    private static void Refresh() => Items = _all.Where(i => i.Deleted == null).ToList();
+
+    private static void Commit()
+    {
+        Save();
+        Refresh();
+        Changed?.Invoke(null, EventArgs.Empty);
+    }
+
+    // ----- Items -----
+
+    public static VaultItem? Find(string id) => _all.FirstOrDefault(i => i.Id == id);
 
     public static int Count(string category) => Items.Count(i => Kinds.InCategory(i, category));
+
+    public static IEnumerable<string> Folders => Items.Select(i => i.Folder).Where(f => f.Length > 0).Distinct().OrderBy(f => f);
+
+    /// <summary>Adds a new item or replaces the one with the same id.</summary>
+    public static void Upsert(VaultItem item)
+    {
+        if (IsLocked) return;
+        int i = _all.FindIndex(x => x.Id == item.Id);
+        if (i >= 0) _all[i] = item; else _all.Add(item);
+        Commit();
+    }
 
     public static void ToggleFavorite(VaultItem item)
     {
         item.Favorite = !item.Favorite;
-        Changed?.Invoke(null, EventArgs.Empty);
+        Commit();
     }
 
-    /// <summary>Used by the self-test to start from a clean sample vault.</summary>
-    public static void Reset() => Items = SampleVault.Build();
+    /// <summary>Notes that an item was just used (copied from), for "Recently used".</summary>
+    public static void Touch(VaultItem item)
+    {
+        item.LastUsed = DateTime.Now;
+        if (Mode == VaultMode.File) Save();
+    }
+
+    public static void Trash(VaultItem item)
+    {
+        item.Deleted = DateTime.Now;
+        Commit();
+    }
+
+    public static void Restore(VaultItem item)
+    {
+        item.Deleted = null;
+        Commit();
+    }
+
+    public static void DeleteForever(VaultItem item)
+    {
+        _all.Remove(item);
+        Commit();
+    }
+
+    public static void EmptyTrash()
+    {
+        _all.RemoveAll(i => i.Deleted != null);
+        Commit();
+    }
 }
 
 /// <summary>Time-based one-time codes (RFC 6238, the six-digit codes authenticator apps show).</summary>
@@ -72,6 +240,38 @@ public static class Totp
             }
         }
         return bytes.ToArray();
+    }
+
+    /// <summary>Turns what someone pasted (a setup key with spaces, or an otpauth:// link from a QR code) into a clean
+    /// base32 secret. Returns null with an error when it isn't one.</summary>
+    public static string? Normalize(string input, out string? error)
+    {
+        error = null;
+        var text = input.Trim();
+        if (text.Length == 0) return null;
+        if (text.StartsWith("otpauth://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) { error = "That otpauth:// link isn't valid."; return null; }
+            if (!uri.Host.Equals("totp", StringComparison.OrdinalIgnoreCase)) { error = "Only time-based (TOTP) codes are supported."; return null; }
+            var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(kv => kv.Split('=', 2)).Where(kv => kv.Length == 2)
+                .ToDictionary(kv => Uri.UnescapeDataString(kv[0]).ToLowerInvariant(), kv => Uri.UnescapeDataString(kv[1]));
+            if (!query.TryGetValue("secret", out var secret)) { error = "That link has no secret in it."; return null; }
+            if (query.TryGetValue("digits", out var d) && d != "6") { error = "Only six-digit codes are supported for now."; return null; }
+            if (query.TryGetValue("algorithm", out var alg) && !alg.Equals("SHA1", StringComparison.OrdinalIgnoreCase)) { error = "Only SHA-1 codes (the usual kind) are supported for now."; return null; }
+            text = secret;
+        }
+        var clean = text.Replace(" ", "").Replace("-", "").TrimEnd('=').ToUpperInvariant();
+        try
+        {
+            if (Base32Decode(clean).Length < 10) { error = "That setup key is too short."; return null; }
+        }
+        catch (FormatException)
+        {
+            error = "That isn't a setup key. It should be letters A–Z and digits 2–7, or an otpauth:// link.";
+            return null;
+        }
+        return clean;
     }
 
     /// <summary>The code for a raw key at a Unix time (HMAC-SHA1).</summary>

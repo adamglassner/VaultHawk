@@ -14,7 +14,7 @@
     <Authors>Bytehawk Studio</Authors>
     <Description>VaultHawk: a password manager for logins, cards, identities, notes, SSH keys and Wi-Fi, with a generator and security checks.</Description>
     <!-- Releasing: change this and push to main. CI builds, tests and publishes GitHub Release v<Version>. -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Copyright>© 2026 Bytehawk Studio</Copyright>
     <!-- Lets the project at least restore/compile on non-Windows machines; the app itself is Windows-only. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -26,6 +26,11 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Argon2id (turns the master password into the vault key). Checked against RFC 9106 in the self-test. -->
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\vaulthawk.ico" />

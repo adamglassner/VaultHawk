@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace VaultHawk.Models;
 
 /// <summary>The kinds of thing a vault holds. Each has its own icon and fields.</summary>
@@ -52,6 +54,51 @@ public static class Kinds
         _ => ByKey(key)?.Glyph ?? Ic.ShieldKeyhole,
     };
 
+    /// <summary>The fields a new item of each kind starts with (logins keep username, password, website and code on
+    /// the item itself, so they start with none).</summary>
+    public static List<Field> Template(ItemKind kind) => kind switch
+    {
+        ItemKind.Card => [new("Cardholder", ""), new("Number", "", true, true), new("Expires", ""), new("Security code", "", true, true), new("PIN", "", true, true)],
+        ItemKind.Identity => [new("Full name", ""), new("Email", ""), new("Phone", ""), new("Address", ""), new("Birthday", "")],
+        ItemKind.Note => [],
+        ItemKind.SshKey => [new("Public key", "", false, true), new("Private key", "", true, true), new("Fingerprint", "", false, true), new("Host", "")],
+        ItemKind.Wifi => [new("Network name", ""), new("Password", "", true, true), new("Security", "WPA3 Personal")],
+        ItemKind.License => [new("License key", "", true, true), new("Registered to", ""), new("Purchased", ""), new("Seats", "")],
+        ItemKind.Bank => [new("Account holder", ""), new("Routing number", "", false, true), new("Account number", "", true, true), new("Type", "Checking")],
+        _ => [],
+    };
+
+    /// <summary>The list subtitle worked out from an item's fields.</summary>
+    public static string MakeSubtitle(VaultItem i)
+    {
+        string F(string label) => i.Fields.FirstOrDefault(f => f.Label == label)?.Value.Trim() ?? "";
+        static string Last4(string s) { var d = new string(s.Where(char.IsDigit).ToArray()); return d.Length >= 4 ? "•••• " + d[^4..] : ""; }
+        string sub = i.Kind switch
+        {
+            ItemKind.Login => i.Username ?? "",
+            ItemKind.Card => Last4(F("Number")),
+            ItemKind.Identity => F("Email") is { Length: > 0 } e ? e : F("Full name"),
+            ItemKind.Note => i.Notes.Split('\n').FirstOrDefault()?.Trim() ?? "",
+            ItemKind.SshKey => F("Host"),
+            ItemKind.Wifi => F("Network name"),
+            ItemKind.License => F("Registered to"),
+            ItemKind.Bank => Last4(F("Account number")) is { Length: > 0 } a ? $"{F("Type")} {a}".Trim() : F("Type"),
+            _ => "",
+        };
+        if (sub.Length > 60) sub = sub[..60] + "…";
+        return sub.Length > 0 ? sub : Of(i.Kind).Name;
+    }
+
+    /// <summary>Tile colors for new items (picked from the title so the same name gets the same color).</summary>
+    public static readonly string[] Palette = ["#0B7C86", "#2F6BDB", "#1A7F52", "#8A3FD1", "#D2561F", "#C23B3B", "#E3A21A", "#24292F", "#6D4AA8", "#5B6770"];
+
+    public static string ColorFor(string title)
+    {
+        int h = 17;
+        foreach (char c in title.ToLowerInvariant()) h = unchecked(h * 31 + c);
+        return Palette[(int)((uint)h % Palette.Length)];
+    }
+
     public static bool InCategory(VaultItem item, string key) => key switch
     {
         "all" => true,
@@ -61,47 +108,61 @@ public static class Kinds
 }
 
 /// <summary>One labeled value on an item. Secret fields are hidden until revealed and are copied, not shown.</summary>
-public sealed record Field(string Label, string Value, bool Secret = false, bool Monospace = false);
+public sealed record Field(string Label, string Value, bool Secret = false, bool Monospace = false)
+{
+    /// <summary>Long values (keys, recovery codes) get a multi-line box in the editor.</summary>
+    [JsonIgnore] public bool Multiline => Value.Contains('\n') || Label is "Private key" or "Public key" or "Codes";
+}
 
-/// <summary>One item in the vault. In the shell everything lives in memory; the sample vault is rebuilt on every start.</summary>
+/// <summary>An earlier password, kept when the password is changed (newest first, up to ten).</summary>
+public sealed record PasswordHistoryEntry(string Password, DateTime Replaced);
+
+/// <summary>
+/// One item in the vault. Saved (encrypted) as JSON in the vault file, so everything here must stay serializable;
+/// computed properties are marked [JsonIgnore]. The editor works on a <see cref="Clone"/> and swaps it in on save.
+/// </summary>
 public sealed class VaultItem
 {
-    public required string Id { get; init; }
-    public required ItemKind Kind { get; init; }
-    public required string Title { get; init; }
-    /// <summary>The line under the title in the list: a username, "•••• 4821", an SSID…</summary>
-    public string Subtitle { get; init; } = "";
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public ItemKind Kind { get; set; }
+    public string Title { get; set; } = "";
+    /// <summary>The line under the title in the list: a username, "•••• 4821", an SSID… (see <see cref="Kinds.MakeSubtitle"/>).</summary>
+    public string Subtitle { get; set; } = "";
     /// <summary>Background of the monogram tile.</summary>
-    public string Color { get; init; } = "#0B7C86";
-    public string Folder { get; init; } = "Personal";
+    public string Color { get; set; } = "#0B7C86";
+    public string Folder { get; set; } = "Personal";
     /// <summary>"My vault" or a shared collection such as "Family".</summary>
-    public string Collection { get; init; } = "My vault";
+    public string Collection { get; set; } = "My vault";
     public bool Favorite { get; set; }
 
     // Logins
-    public string? Website { get; init; }
-    public string? Username { get; init; }
-    public string? Password { get; init; }
+    public string? Website { get; set; }
+    public string? Username { get; set; }
+    public string? Password { get; set; }
     /// <summary>Base32 one-time-code secret (RFC 6238), when the login has two-step sign-in set up.</summary>
-    public string? TotpSecret { get; init; }
-    public bool HasPasskey { get; init; }
+    public string? TotpSecret { get; set; }
+    public bool HasPasskey { get; set; }
 
-    /// <summary>Every other field, in display order (card number, SSID, license key…).</summary>
-    public IReadOnlyList<Field> Fields { get; init; } = [];
-    public string Notes { get; init; } = "";
-    public string[] Tags { get; init; } = [];
+    /// <summary>Every other field, in display order (card number, SSID, license key, custom fields…).</summary>
+    public List<Field> Fields { get; set; } = [];
+    public string Notes { get; set; } = "";
+    public string[] Tags { get; set; } = [];
+    public List<PasswordHistoryEntry> PasswordHistory { get; set; } = [];
 
-    public DateTime Created { get; init; }
-    public DateTime Modified { get; init; }
+    public DateTime Created { get; set; } = DateTime.Now;
+    public DateTime Modified { get; set; } = DateTime.Now;
     /// <summary>When the password was last changed (logins, Wi-Fi), for the "old password" check.</summary>
-    public DateTime? PasswordChanged { get; init; }
-    public DateTime LastUsed { get; init; }
+    public DateTime? PasswordChanged { get; set; }
+    public DateTime LastUsed { get; set; } = DateTime.Now;
+    /// <summary>When it was moved to the Trash; null while it's in the vault.</summary>
+    public DateTime? Deleted { get; set; }
 
-    public Kinds.KindInfo KindInfo => Kinds.Of(Kind);
+    [JsonIgnore] public Kinds.KindInfo KindInfo => Kinds.Of(Kind);
 
     /// <summary>The password-like secret the security checks look at: a login's password or a Wi-Fi passphrase.</summary>
-    public string? Secret => Password ?? Fields.FirstOrDefault(f => f.Label is "Password")?.Value;
+    [JsonIgnore] public string? Secret => !string.IsNullOrEmpty(Password) ? Password : Fields.FirstOrDefault(f => f.Label is "Password" && f.Value.Length > 0)?.Value;
 
+    [JsonIgnore]
     public string Monogram
     {
         get
@@ -112,6 +173,16 @@ public sealed class VaultItem
                 ? words[0][..1].ToUpperInvariant()
                 : (words[0][..1] + words[1][..1]).ToUpperInvariant();
         }
+    }
+
+    /// <summary>A deep copy for editing (fields and history are immutable records, so copying the lists is enough).</summary>
+    public VaultItem Clone()
+    {
+        var c = (VaultItem)MemberwiseClone();
+        c.Fields = [.. Fields];
+        c.Tags = [.. Tags];
+        c.PasswordHistory = [.. PasswordHistory];
+        return c;
     }
 
     public bool Matches(string query)

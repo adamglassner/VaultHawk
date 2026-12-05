@@ -63,7 +63,7 @@ jobs:
             exit 1
           }
 
-      - name: Self-test (codes, generator, sample vault, every page and category, both themes)
+      - name: Self-test (crypto, vault file, lock screen, editor, every page and category, both themes)
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
@@ -125,7 +125,7 @@ jobs:
           make_latest: true
           name: VaultHawk ${{ steps.ver.outputs.version }}
           body: |
-            VaultHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the password manager from Bytehawk Studio. This is an early preview of the shell: it opens a made-up sample vault (any password unlocks it) with logins, cards, identities, secure notes, SSH keys, Wi-Fi networks, licenses and bank accounts. Revealing and copying secrets, live one-time codes, favorites, search, the password generator and the Security report work; saving your own vault, encryption, autofill, passkeys, sharing and sync are marked coming soon. See CHANGELOG.md for what changed.
+            VaultHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the password manager from Bytehawk Studio. Early preview: your vault is saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id. Add, edit and delete logins, cards, identities, notes, SSH keys, Wi-Fi networks, licenses and bank accounts, with one-time codes, password history, the Trash, the generator and the Security report. Autofill, passkeys, importing, sharing and sync are coming soon. See CHANGELOG.md for what changed.
 
             - **VaultHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **VaultHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `VaultHawk.exe`. No install or .NET needed.

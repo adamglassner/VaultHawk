@@ -15,6 +15,12 @@ public sealed class HomeView : UserControl
         var report = new SecurityReport(Vault.Items);
         var root = new StackPanel();
         root.Children.Add(Hero(report));
+        if (Vault.Items.Count == 0)
+        {
+            root.Children.Add(GetStarted());
+            Content = root;
+            return;
+        }
 
         root.Children.Add(SectionHeader("Favorites", "All favorites", () => MainWindow.Instance?.OpenCategory("favorites")));
         var favs = Vault.Items.Where(i => i.Favorite).OrderBy(i => i.Title).Take(5).ToList();
@@ -45,7 +51,7 @@ public sealed class HomeView : UserControl
         var dock = new DockPanel();
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(HeroAction(Ic.Add, "New item", () => Toaster.Soon("Adding new items")));
+        actions.Children.Add(HeroAction(Ic.Add, "New item", () => MainWindow.Instance?.NewItem(ItemKind.Login)));
         actions.Children.Add(HeroAction(Ic.Password, "Generate", () => MainWindow.Instance?.GoTo("generator")));
         actions.Children.Add(HeroAction(Ic.ShieldCheck, "Security", () => MainWindow.Instance?.GoTo("security")));
         actions.Children.Add(HeroAction(Ic.Lock, "Lock", Vault.Lock));
@@ -55,18 +61,47 @@ public sealed class HomeView : UserControl
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         int hour = DateTime.Now.Hour;
         string greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-        var title = new TextBlock { Text = $"{greeting}, {SampleVault.Owner.Split(' ')[0]}", FontSize = 30, FontWeight = FontWeights.Bold };
+        var title = new TextBlock { Text = Vault.IsSample ? $"{greeting}, {SampleVault.Owner.Split(' ')[0]}" : greeting, FontSize = 30, FontWeight = FontWeights.Bold };
         title.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont");
         title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.HeroText");
         text.Children.Add(title);
         text.Children.Add(Ui.Text($"{DateTime.Now:dddd, MMMM d}", size: 14, brushKey: "Brush.HeroMuted").Also(t => t.Margin = new Thickness(0, 6, 0, 0)));
         var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         line.Children.Add(Ui.Icon(Ic.Unlock, 13, "Brush.Highlight").Also(i => i.Margin = new Thickness(0, 0, 7, 0)));
-        line.Children.Add(Ui.Text($"Vault unlocked · {Vault.Items.Count} items · health {report.Score}/100 ({report.Rating.ToLowerInvariant()})", size: 13, brushKey: "Brush.HeroMuted"));
+        string what = Vault.IsSample ? "Sample vault (nothing is saved)" : "Vault unlocked";
+        string health = report.Checked.Count == 0 ? "" : $" · health {report.Score}/100 ({report.Rating.ToLowerInvariant()})";
+        line.Children.Add(Ui.Text($"{what} · {Vault.Items.Count} item{(Vault.Items.Count == 1 ? "" : "s")}{health}", size: 13, brushKey: "Brush.HeroMuted"));
         text.Children.Add(line);
         dock.Children.Add(text);
         hero.Child = dock;
         return hero;
+    }
+
+    /// <summary>For a brand-new, empty vault: what to add first.</summary>
+    private static FrameworkElement GetStarted()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(Ui.CardHeader(Ic.Sparkle, "Fill your vault"));
+        sp.Children.Add(Ui.Wrap("Your vault is empty and ready. Start with the accounts you use most, like your email and your bank. Everything you add is encrypted and saved on this PC.", muted: true, lineHeight: 20)
+            .Also(t => t.Margin = new Thickness(0, -4, 0, 16)));
+        var grid = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -12, 0) };
+        foreach (var k in Kinds.All)
+        {
+            var b = new Button { Style = Ui.S("CardButton"), Margin = new Thickness(0, 0, 12, 12) };
+            var inner = new StackPanel();
+            inner.Children.Add(Ui.Icon(k.Glyph, 22, "Brush.Accent").Also(i => { i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new Thickness(0, 0, 0, 10); }));
+            inner.Children.Add(Ui.Text($"Add a {k.Name.ToLowerInvariant()}", size: 14, weight: FontWeights.SemiBold));
+            b.Content = Ui.Card(inner, new Thickness(18, 16, 18, 16));
+            var kind = k.Kind;
+            b.Click += (_, _) => MainWindow.Instance?.NewItem(kind);
+            System.Windows.Automation.AutomationProperties.SetName(b, $"Add a {k.Name.ToLowerInvariant()}");
+            grid.Children.Add(b);
+        }
+        sp.Children.Add(grid);
+        var import = new Button { Style = Ui.S("LinkButton"), Content = "Moving from another password manager? Importing is coming soon.", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+        import.Click += (_, _) => MainWindow.Instance?.GoTo("import");
+        sp.Children.Add(import);
+        return Ui.Card(sp);
     }
 
     private static Button HeroAction(string glyph, string label, Action click)

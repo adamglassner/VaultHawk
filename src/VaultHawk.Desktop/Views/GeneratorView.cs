@@ -20,7 +20,8 @@ public sealed class GeneratorView : UserControl
     private readonly ContentControl _optionsHost = new() { Focusable = false };
     private readonly StackPanel _history = new();
 
-    public GeneratorOptions Options => SessionOptions;
+    /// <summary>The generator's current settings (also used by the Generate button in the item editor).</summary>
+    public static GeneratorOptions Options => SessionOptions;
     public string Current { get; private set; } = "";
 
     public GeneratorView()

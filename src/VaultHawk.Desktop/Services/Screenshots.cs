@@ -8,7 +8,7 @@ using VaultHawk.Views;
 namespace VaultHawk.Services;
 
 /// <summary>
-/// <c>VaultHawk.exe --screenshots &lt;folder&gt;</c>: captures the lock screen, every page and a few vault items, in
+/// <c>VaultHawk.exe --screenshots &lt;folder&gt;</c>: captures the create and unlock screens, every page, vault items, the editor and the Trash, in
 /// light and dark mode, as PNGs, then exits. Used by CI to publish screenshots.
 /// </summary>
 public static class Screenshots
@@ -33,10 +33,18 @@ public static class Screenshots
             App.ApplyTheme(mode);
             string m = mode.ToLowerInvariant();
 
+            // The lock screen: first run (create), then unlocking an existing vault
             Vault.Lock();
-            await Capture(window, $"{n++:00}-lock-{m}");
-            Vault.Unlock();
-
+            if (File.Exists(Vault.FilePath)) File.Delete(Vault.FilePath);
+            window.LockHost.Content = new LockView();
+            await Capture(window, $"{n++:00}-create-vault-{m}");
+            await Vault.CreateAsync("otter-lamp-violet-canyon", KdfParams.NewForTests());
+            await SelfTest.Idle();
+            window.GoTo("home", force: true);
+            await Capture(window, $"{n++:00}-new-vault-home-{m}");
+            Vault.Lock();
+            await Capture(window, $"{n++:00}-unlock-{m}");
+            Vault.OpenSample();
             foreach (var module in ModuleCatalog.All)
             {
                 window.GoTo(module.Key, force: true);
@@ -52,6 +60,22 @@ public static class Screenshots
             window.OpenItem(Vault.Find("router")!);
             if (window.CurrentPage is VaultView v) v.ToggleReveal("Password");
             await Capture(window, $"{n++:00}-item-router-revealed-{m}");
+
+            // The editor: editing a login, and a new card
+            window.OpenItem(Vault.Find("codeforge")!);
+            if (window.CurrentPage is VaultView ve) ve.BeginEdit();
+            await Capture(window, $"{n++:00}-edit-login-{m}");
+            if (window.CurrentPage is VaultView vc) { vc.LeaveEditor(); }
+            window.NewItem(ItemKind.Card);
+            await Capture(window, $"{n++:00}-new-card-{m}");
+            if (window.CurrentPage is VaultView vn) vn.LeaveEditor();
+
+            // The Trash with a couple of items in it
+            var trashed = new[] { Vault.Find("harbor-hardware")!, Vault.Find("wifi-guest")! };
+            foreach (var t in trashed) Vault.Trash(t);
+            window.GoTo("trash", force: true);
+            await Capture(window, $"{n++:00}-trash-full-{m}");
+            foreach (var t in trashed) Vault.Restore(t);
         }
         return _failures;
     }

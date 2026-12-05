@@ -7,10 +7,12 @@ using VaultHawk.Views;
 namespace VaultHawk.Services;
 
 /// <summary>
-/// <c>VaultHawk.exe --self-test &lt;file&gt;</c>: checks one-time codes against the RFC 6238 test vectors, the password
-/// generator and strength meter, the sample vault and its security report, then locks and unlocks, opens every page and
-/// every vault category in light and dark mode, shows every item, and tries reveal, copy, favorites, search, the
-/// generator modes and the Security page. Writes PASS/FAIL lines to the file and exits with the number of failures.
+/// <c>VaultHawk.exe --self-test &lt;file&gt;</c>: checks one-time codes against the RFC 6238 test vectors, Argon2id
+/// against RFC 9106, the password generator and strength meter, and the vault file (round trip, wrong password,
+/// tampering, backups). Then creates a vault from the lock screen in a temporary folder, locks and unlocks it, adds and
+/// edits items, checks password history and the Trash, opens the sample vault and its security report, opens every
+/// page and every vault category in light and dark mode, shows every item, and tries reveal, copy, favorites, search,
+/// the generator modes and the Security page. Writes PASS/FAIL lines to the file and exits with the number of failures.
 /// Used by CI.
 /// </summary>
 public static class SelfTest
@@ -116,6 +118,178 @@ public static class SelfTest
             Expect(PasswordStrength.Rate(PasswordGenerator.Generate(new GeneratorOptions())).Score == 4, "a generated password isn't very strong");
         });
 
+        await Check("Argon2id matches RFC 9106", () =>
+        {
+            using var argon = new Konscious.Security.Cryptography.Argon2id(Enumerable.Repeat((byte)1, 32).ToArray())
+            {
+                Salt = Enumerable.Repeat((byte)2, 16).ToArray(),
+                KnownSecret = Enumerable.Repeat((byte)3, 8).ToArray(),
+                AssociatedData = Enumerable.Repeat((byte)4, 12).ToArray(),
+                MemorySize = 32, Iterations = 3, DegreeOfParallelism = 4,
+            };
+            var tag = Convert.ToHexString(argon.GetBytes(32)).ToLowerInvariant();
+            Expect(tag == "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659", tag);
+        });
+
+        await Check("default key settings take a reasonable time", () =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var key = VaultFile.DeriveKey("correct horse battery staple", KdfParams.NewDefault());
+            sw.Stop();
+            Write($"      Argon2id (64 MiB, 3 passes, 4 lanes) took {sw.ElapsedMilliseconds} ms");
+            Expect(key.Length == 32, "key size");
+            Expect(sw.Elapsed < TimeSpan.FromSeconds(30), $"{sw.ElapsedMilliseconds} ms is too slow");
+        });
+
+        await Check("vault file: encrypt, decrypt, wrong key, tampering", () =>
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "VaultHawk-file-" + Guid.NewGuid().ToString("N")[..8]);
+            string path = Path.Combine(dir, "vault.vaulthawk");
+            var p = KdfParams.NewForTests();
+            var key = VaultFile.DeriveKey("pässwörd Ünïcode 123", p);
+            Expect(VaultFile.DeriveKey("pässwörd Ünïcode 123".Normalize(System.Text.NormalizationForm.FormD), p).SequenceEqual(key), "Unicode forms should give the same key");
+            var data = new VaultData { Items = [new VaultItem { Kind = ItemKind.Login, Title = "Plaintext canary", Username = "me", Password = "SuperSecretCanary!42", Fields = [new("PIN", "8642", true)] }] };
+            VaultFile.Write(path, p, key, data);
+            string onDisk = File.ReadAllText(path);
+            Expect(!onDisk.Contains("Canary") && !onDisk.Contains("SuperSecret") && !onDisk.Contains("8642"), "plaintext found in the vault file");
+            var header = VaultFile.ReadHeader(path);
+            var (ok, read) = VaultFile.Decrypt(header, key);
+            Expect(ok == UnlockStatus.Ok && read!.Items.Single().Password == "SuperSecretCanary!42" && read.Items[0].Fields[0].Secret, "round trip");
+            Expect(VaultFile.Decrypt(header, VaultFile.DeriveKey("wrong password", p)).Status == UnlockStatus.WrongPassword, "wrong password accepted");
+
+            // A second save keeps a backup and uses a new nonce.
+            VaultFile.Write(path, p, key, data);
+            Expect(File.Exists(path + ".bak") && !File.Exists(path + ".saving"), "backup / temp file");
+            Expect(VaultFile.ReadHeader(path).Nonce != header.Nonce, "nonce reused");
+
+            // Flipping one byte of the ciphertext, or weakening the header's settings, must stop it opening.
+            var blob = Convert.FromBase64String(header.Data);
+            blob[blob.Length / 2] ^= 1;
+            var tampered = new VaultHeader { Params = header.Params, Nonce = header.Nonce, Data = Convert.ToBase64String(blob) };
+            Expect(VaultFile.Decrypt(tampered, key).Status != UnlockStatus.Ok, "tampered data opened");
+            var weakened = new VaultHeader { Params = header.Params with { Iterations = 2 }, Nonce = header.Nonce, Data = header.Data };
+            Expect(VaultFile.Decrypt(weakened, key).Status != UnlockStatus.Ok, "edited header opened");
+            File.WriteAllText(path, onDisk.Replace("\"Format\": \"VaultHawk\"", "\"Format\": \"Other\""));
+            try { VaultFile.ReadHeader(path); Expect(false, "a foreign file was accepted"); } catch (InvalidDataException) { }
+            Directory.Delete(dir, true);
+        });
+
+        await Check("one-time code setup keys and links", () =>
+        {
+            Expect(Totp.Normalize("jbsw y3dp ehpk 3pxp", out _) == "JBSWY3DPEHPK3PXP", "spaces and lowercase");
+            Expect(Totp.Normalize("otpauth://totp/Example:alex@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example", out _) == "JBSWY3DPEHPK3PXP", "otpauth link");
+            Expect(Totp.Normalize("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1", out var e1) == null && e1 != null, "HOTP should be refused");
+            Expect(Totp.Normalize("not a key!", out var e2) == null && e2 != null, "garbage accepted");
+            Expect(Totp.Normalize("ABCD", out var e3) == null && e3 != null, "too short accepted");
+        });
+
+        await Check("lock screen creates your vault, locks and unlocks", async () =>
+        {
+            LockView.ResetFailures();
+            await Idle();
+            var lv = FindLock(window) ?? throw new InvalidOperationException("no lock screen at start");
+            Expect(lv.Mode == LockMode.Create && !Vault.FileExists, "should offer to create a vault");
+            Expect(await lv.CreateAsync("short", "short", true) != null, "short password accepted");
+            Expect(await lv.CreateAsync("password12345", "password12345", true) != null, "weak password accepted");
+            Expect(await lv.CreateAsync("otter-lamp-violet-canyon", "otter-lamp-violet-CANYON", true) != null, "mismatch accepted");
+            Expect(await lv.CreateAsync("otter-lamp-violet-canyon", "otter-lamp-violet-canyon", false) != null, "must tick the box");
+            Expect(await lv.CreateAsync("otter-lamp-violet-canyon", "otter-lamp-violet-canyon", true) == null, "create failed");
+            await Idle();
+            Expect(Vault.Mode == VaultMode.File && Vault.FileExists && Vault.Items.Count == 0 && FindLock(window) == null, "vault not open after creating");
+
+            Vault.Upsert(new VaultItem { Kind = ItemKind.Login, Title = "Test login", Username = "tester", Password = "Kept-Across-Locks-77!", Subtitle = "tester" });
+            Vault.Lock();
+            await Idle();
+            Expect(Vault.Items.Count == 0 && SecureClipboard.LastCopied == null, "locking should forget the items");
+            lv = FindLock(window) ?? throw new InvalidOperationException("no lock screen after locking");
+            Expect(lv.Mode == LockMode.Unlock, "should ask for the password now");
+            Expect(await lv.UnlockAsync("otter-lamp-violet-canyoN") == "That password isn't right.", "wrong password");
+            Expect(Vault.IsLocked, "unlocked with the wrong password");
+            Expect(await lv.UnlockAsync("otter-lamp-violet-canyon") == null, "right password refused");
+            await Idle();
+            Expect(Vault.Items.SingleOrDefault()?.Password == "Kept-Across-Locks-77!", "item not saved");
+            LockView.ResetFailures();
+        });
+
+        await Check("editor: add, edit, password history, Trash (saved vault)", async () =>
+        {
+            window.NewItem(ItemKind.Login);
+            await Idle();
+            var v = window.CurrentPage as VaultView ?? throw new InvalidOperationException("Vault page not shown");
+            var ed = v.Editor ?? throw new InvalidOperationException("editor not open");
+            Expect(ed.IsNew && ed.PasswordBox != null, "new login editor");
+            Expect(ed.Save() == "Give the item a name.", "saved without a name");
+            ed.TitleBox.Text = "Harbor Webmail";
+            ed.UsernameBox!.Text = "harbor@example.com";
+            ed.PasswordBox!.Value = "First-Password-Here-1";
+            ed.WebsiteBox!.Text = "mail.harbor.example";
+            ed.TotpBox!.Text = "nonsense!";
+            Expect(ed.Save() != null && v.IsEditing, "bad setup key accepted");
+            ed.TotpBox.Text = "otpauth://totp/Harbor?secret=JBSWY3DPEHPK3PXP";
+            ed.TagsBox.Text = "email, work, email";
+            Expect(ed.Save() == null && !v.IsEditing, "save failed");
+            await Idle();
+            var saved = Vault.Items.Single(i => i.Title == "Harbor Webmail");
+            Expect(saved.Website == "https://mail.harbor.example" && saved.TotpSecret == "JBSWY3DPEHPK3PXP" && saved.Subtitle == "harbor@example.com" && saved.Tags.Length == 2, "fields not saved right");
+            Expect(v.Selected?.Id == saved.Id && v.CurrentCode?.Length == 6, "new item should be selected with its code");
+
+            v.BeginEdit();
+            v.Editor!.PasswordBox!.Value = "Second-Password-Here-2";
+            Expect(v.Editor.Save() == null, "edit failed");
+            saved = Vault.Find(saved.Id)!;
+            Expect(saved.Password == "Second-Password-Here-2" && saved.PasswordHistory.Single().Password == "First-Password-Here-1" && saved.PasswordChanged?.Date == DateTime.Today, "password history");
+
+            v.BeginEdit();
+            v.Editor!.TitleBox.Text = "Changed but cancelled";
+            Expect(v.Editor.IsDirty, "editor should be dirty");
+            Expect(v.LeaveEditor() && !v.IsEditing, "leave editor");
+            Expect(Vault.Find(saved.Id)!.Title == "Harbor Webmail", "cancel kept the change");
+
+            // A card: template fields, secret toggle, custom field, subtitle from the number
+            window.NewItem(ItemKind.Card);
+            await Idle();
+            v = (VaultView)window.CurrentPage!;
+            ed = v.Editor!;
+            Expect(ed.FieldRows.Count == Kinds.Template(ItemKind.Card).Count, "card template");
+            ed.TitleBox.Text = "Test card";
+            ed.FieldRows.First(r => r.LabelBox.Text == "Number").SecretValue!.Value = "4000 1234 5678 9010";
+            Expect(ed.Save() == null, "card save failed");
+            var card = Vault.Items.Single(i => i.Title == "Test card");
+            Expect(card.Subtitle == "•••• 9010" && card.Fields.First(f => f.Label == "Number").Secret, $"card subtitle {card.Subtitle}");
+            Expect(Kinds.InCategory(card, v.Category) && v.Selected?.Id == card.Id, "the new card should be selected");
+
+            // Trash and restore, saved to disk
+            v.TrashSelected(confirm: false);
+            Expect(!Vault.Items.Contains(card) && Vault.Trashed.Contains(card), "trash");
+            window.GoTo("trash", force: true);
+            await Idle();
+            Expect(window.CurrentPage is TrashView { Count: 1 }, "Trash page count");
+            Vault.Lock();
+            await Idle();
+            Expect(await FindLock(window)!.UnlockAsync("otter-lamp-violet-canyon") == null, "unlock again");
+            await Idle();
+            card = Vault.Trashed.Single();
+            Vault.Restore(card);
+            Expect(Vault.Items.Any(i => i.Id == card.Id) && Vault.Trashed.Count == 0, "restore");
+            Vault.Trash(card);
+            Vault.DeleteForever(card);
+            Expect(Vault.Find(card.Id) == null, "delete forever");
+            Expect(VaultFile.ReadHeader(Vault.FilePath).Data.Length > 0 && Vault.SaveError == null, "save error");
+        });
+
+        await Check("sample vault opens from the lock screen", async () =>
+        {
+            Vault.Lock();
+            await Idle();
+            Vault.OpenSample();
+            await Idle();
+            Expect(Vault.IsSample && Vault.Items.Count >= 20 && FindLock(window) == null, "sample vault");
+            long size = new FileInfo(Vault.FilePath).Length;
+            Vault.ToggleFavorite(Vault.Items[0]);
+            Vault.ToggleFavorite(Vault.Items[0]);
+            Expect(new FileInfo(Vault.FilePath).Length == size, "the sample vault must never be saved");
+        });
+
         await Check("sample vault", () =>
         {
             var items = Vault.Items;
@@ -142,21 +316,6 @@ public static class SelfTest
             Expect(!r.AtRisk.Any(i => i.Id == "northwind-mail"), "Northwind Mail shouldn't be at risk");
             Expect(r.Score is > 0 and < 100, $"score {r.Score}");
             Expect(r.Issues(Vault.Find("larkspur")!).Any(s => s.StartsWith("Reused")), "issue text");
-        });
-
-        await Check("lock screen shows at start and unlocks", async () =>
-        {
-            Expect(Vault.IsLocked, "the vault should start locked");
-            await Idle();
-            var lockView = FindLock(window) ?? throw new InvalidOperationException("no lock screen");
-            lockView.Unlock();
-            await Idle();
-            Expect(!Vault.IsLocked && FindLock(window) == null, "still locked");
-            Vault.Lock();
-            await Idle();
-            Expect(FindLock(window) != null, "locking didn't show the lock screen");
-            Vault.Unlock();
-            await Idle();
         });
 
         foreach (var mode in new[] { AppTheme.Light, AppTheme.Dark })
@@ -215,7 +374,7 @@ public static class SelfTest
             Expect(Vault.Count("favorites") == favs, "favorite again");
             Vault.Lock();
             Expect(SecureClipboard.LastCopied == null, "locking should clear the clipboard");
-            Vault.Unlock();
+            Vault.OpenSample();
             await Idle();
         });
 
@@ -244,11 +403,11 @@ public static class SelfTest
             await Idle();
             var g = window.CurrentPage as GeneratorView ?? throw new InvalidOperationException("Generator not shown");
             g.SetMode(GeneratorMode.Passphrase);
-            Expect(g.Current.Split(g.Options.Separator.Length > 0 ? g.Options.Separator : " ").Length >= 3 || g.Options.Separator == "", g.Current);
+            Expect(g.Current.Split(GeneratorView.Options.Separator.Length > 0 ? GeneratorView.Options.Separator : " ").Length >= 3 || GeneratorView.Options.Separator == "", g.Current);
             g.SetMode(GeneratorMode.Pin);
             Expect(g.Current.All(char.IsDigit), g.Current);
             g.SetMode(GeneratorMode.Password);
-            Expect(g.Current.Length == g.Options.Length, g.Current);
+            Expect(g.Current.Length == GeneratorView.Options.Length, g.Current);
             string before = g.Current;
             g.Regenerate();
             Expect(g.Current != before, "regenerate gave the same password");
@@ -260,6 +419,18 @@ public static class SelfTest
             await Idle();
             var s = window.CurrentPage as SecurityView ?? throw new InvalidOperationException("Security not shown");
             Expect(s.Sections.Count == 4, $"{s.Sections.Count} sections");
+        });
+
+        await Check("Trash page in the sample vault", async () =>
+        {
+            var item = Vault.Find("router")!;
+            Vault.Trash(item);
+            window.GoTo("trash", force: true);
+            await Idle();
+            Expect(window.CurrentPage is TrashView { Count: 1 }, "trashed item not listed");
+            Vault.Restore(item);
+            await Idle();
+            Expect(window.CurrentPage is TrashView { Count: 0 } && Vault.Items.Contains(item), "restore");
         });
 
         Write(_failures == 0 ? "All checks passed." : $"{_failures} check(s) failed.");

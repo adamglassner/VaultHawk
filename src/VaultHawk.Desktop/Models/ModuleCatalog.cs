@@ -164,19 +164,8 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "trash", Title = "Trash", Glyph = Ic.Delete,
+            Key = "trash", Title = "Trash", Glyph = Ic.Delete, IsComingSoon = false,
             Tagline = "Deleted items, kept for 30 days.",
-            Description = "Items you delete stay in the Trash for 30 days so you can bring them back. Empty it yourself any time, or let VaultHawk clear older items automatically. Password history for each login is kept with the item.",
-            PrimaryAction = "Empty trash",
-            Kpis = ["Items", "Oldest", "Clears in"],
-            Columns = ["Item", "Type", "Deleted", "Clears"],
-            Features =
-            [
-                "Restore deleted items",
-                "Automatically cleared after 30 days",
-                "Delete forever",
-                "Password history on every login",
-            ],
         },
     ];
 
@@ -184,12 +173,13 @@ public static class ModuleCatalog
     {
         Key = "settings", Title = "Settings", Glyph = Ic.Settings,
         Tagline = "Unlocking, auto-lock, clipboard, appearance and more.",
-        Description = "Set and change your master password, unlock with Windows Hello, choose when VaultHawk locks itself (on idle, on sleep, when Windows locks), how long copied passwords stay on the clipboard, the generator's defaults, light or dark mode, and keyboard shortcuts. Advanced settings cover the key derivation strength (Argon2id) and a printable emergency kit.",
+        Description = "Change your master password, unlock with Windows Hello, choose when VaultHawk locks itself, how long copied passwords stay on the clipboard, the generator's defaults, light or dark mode, and keyboard shortcuts. Advanced settings cover the key derivation strength (Argon2id), where the vault file is kept, and a printable emergency kit. For now VaultHawk locks after 15 minutes idle, when Windows locks and when the PC sleeps, and clears copied passwords after 30 seconds.",
         PrimaryAction = "Save",
         Columns = ["Setting", "Value"],
         Features =
         [
-            "Master password and a recovery kit to print",
+            "Change your master password",
+            "A recovery kit to print",
             "Unlock with Windows Hello",
             "Lock after idle, on sleep and when Windows locks",
             "Clear the clipboard after 10 seconds to 5 minutes",

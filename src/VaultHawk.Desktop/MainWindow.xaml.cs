@@ -35,6 +35,13 @@ public partial class MainWindow : Window
         App.ThemeChanged += OnThemeChanged;
         Vault.Changed += OnVaultChanged;
         Vault.LockChanged += OnLockChanged;
+        if (!SelfTest.IsRunning && !Screenshots.IsRunning)
+        {
+            _idleTimer.Tick += IdleTick;
+            _idleTimer.Start();
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        }
         SourceInitialized += (_, _) => SystemTheme.ApplyTitleBar(this, App.IsDark);
         UpdateThemeButton();
         RestorePlacement();
@@ -87,6 +94,7 @@ public partial class MainWindow : Window
             "vault" => new VaultView(Category, SelectedItemId),
             "generator" => new GeneratorView(),
             "security" => new SecurityView(),
+            "trash" => new TrashView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -149,7 +157,7 @@ public partial class MainWindow : Window
         foreach (var key in Kinds.CategoryKeys)
         {
             int count = Vault.Count(key);
-            if (count == 0 && key != "favorites") continue;
+            if (count == 0 && key is not ("favorites" or "all")) continue;
             bool current = key == Category && _currentKey == "vault";
             var row = new DockPanel();
             var n = new TextBlock { Text = count.ToString(), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
@@ -181,7 +189,72 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnVaultChanged(object? sender, EventArgs e) => BuildCategoryList();
+    private void OnVaultChanged(object? sender, EventArgs e)
+    {
+        BuildCategoryList();
+        UpdateStatus();
+    }
+
+    private void UpdateStatus()
+    {
+        if (Vault.IsSample)
+        {
+            StatusTitle.Text = "Sample vault";
+            StatusText.Text = "Made-up items to try VaultHawk with. Nothing here is saved. Lock to go back to your own vault.";
+        }
+        else
+        {
+            StatusTitle.Text = Vault.SaveError == null ? "Encrypted vault" : "Not saved";
+            StatusText.Text = Vault.SaveError == null
+                ? $"Saved on this PC with AES-256 and Argon2id. Locks after {AutoLockMinutes} minutes idle."
+                : "The last change couldn't be saved: " + Vault.SaveError;
+        }
+    }
+
+    // ----- Auto-lock -----
+
+    public const int AutoLockMinutes = 15;
+    private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(20) };
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+    private static TimeSpan IdleTime()
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
+        return TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime));
+    }
+
+    private void IdleTick(object? sender, EventArgs e)
+    {
+        if (Vault.Mode == VaultMode.File && IdleTime() >= TimeSpan.FromMinutes(AutoLockMinutes))
+        {
+            Vault.Lock();
+            Toaster.Show($"Locked after {AutoLockMinutes} minutes without use.");
+        }
+    }
+
+    private void OnSessionSwitch(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        // Lock when Windows locks, the PC sleeps or someone switches user.
+        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)
+            Dispatcher.BeginInvoke(new Action(() => { if (Vault.Mode == VaultMode.File) Vault.Lock(); }));
+    }
+
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+            Dispatcher.BeginInvoke(new Action(() => { if (Vault.Mode == VaultMode.File) Vault.Lock(); }));
+    }
+
+    // ----- Dialogs -----
+
+    /// <summary>Dims the window behind a dialog.</summary>
+    public void SetDimmed(bool on) => DimOverlay.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
 
     // ----- Lock screen -----
 
@@ -200,8 +273,11 @@ public partial class MainWindow : Window
         {
             LockHost.Content = null;
             LockHost.Visibility = Visibility.Collapsed;
-            GoTo(_currentKey ?? "home", force: true); // refresh whatever was showing
+            Category = "all";
+            SelectedItemId = null;
+            GoTo("home", force: true);
         }
+        UpdateStatus();
     }
 
     // ----- Sidebar buttons -----
@@ -212,8 +288,8 @@ public partial class MainWindow : Window
         foreach (var k in Kinds.All)
         {
             var item = new MenuItem { Header = Ui.MenuHeader(k.Glyph, k.Name) };
-            string what = $"Adding a new {k.Name.ToLowerInvariant()}";
-            item.Click += (_, _) => Toaster.Soon(what);
+            var kind = k.Kind;
+            item.Click += (_, _) => NewItem(kind);
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
@@ -227,6 +303,16 @@ public partial class MainWindow : Window
     }
 
     private void AllItems_Click(object sender, RoutedEventArgs e) => OpenCategory("all");
+
+    /// <summary>Opens the Vault page (on that kind's category unless the current one fits) with a new item in the editor.</summary>
+    public void NewItem(ItemKind kind)
+    {
+        if (CurrentPage is VaultView current && !current.LeaveEditor()) return;
+        var key = Kinds.Of(kind).Key;
+        if (Category != "all" && Category != key) Category = key;
+        OpenCategory(Category, SelectedItemId);
+        if (CurrentPage is VaultView v) v.BeginNew(kind);
+    }
 
     private void Search_Click(object sender, MouseButtonEventArgs e) => FocusSearch();
 
@@ -248,7 +334,8 @@ public partial class MainWindow : Window
         {
             switch (e.Key)
             {
-                case Key.N: Toaster.Soon("Adding new items"); e.Handled = true; break;
+                case Key.N: Open_Click(OpenButton, new RoutedEventArgs()); e.Handled = true; break;
+                case Key.E when CurrentPage is VaultView ev: ev.BeginEdit(); e.Handled = true; break;
                 case Key.F: FocusSearch(); e.Handled = true; break;
                 case Key.G: GoTo("generator"); e.Handled = true; break;
                 case Key.L: Vault.Lock(); e.Handled = true; break;
@@ -329,6 +416,12 @@ public partial class MainWindow : Window
         s.WindowLeft = r.Left; s.WindowTop = r.Top; s.WindowWidth = r.Width; s.WindowHeight = r.Height;
         s.WindowMaximized = WindowState == WindowState.Maximized;
         s.Save();
+        if (CurrentPage is VaultView { Editor.IsDirty: true } && !Prompts.Confirm("Close without saving?", "You have changes to an item that aren't saved. Close VaultHawk anyway?", "Close"))
+        {
+            e.Cancel = true;
+            return;
+        }
+        Vault.Lock(); // forget the key
         SecureClipboard.ClearNow();
         base.OnClosing(e);
     }
@@ -338,6 +431,9 @@ public partial class MainWindow : Window
         App.ThemeChanged -= OnThemeChanged;
         Vault.Changed -= OnVaultChanged;
         Vault.LockChanged -= OnLockChanged;
+        _idleTimer.Stop();
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         base.OnClosed(e);
         Application.Current.Shutdown();
     }

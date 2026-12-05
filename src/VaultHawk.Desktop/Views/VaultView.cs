@@ -10,8 +10,8 @@ namespace VaultHawk.Views;
 
 /// <summary>
 /// The Vault page: the items in one category (with live search) on the left and the selected item's details on the
-/// right. Revealing, copying (cleared from the clipboard after 30 seconds), favorites and live one-time codes work;
-/// adding, editing and deleting are coming soon.
+/// right, where items are also added and edited (<see cref="ItemEditor"/>). Revealing, copying (cleared from the
+/// clipboard after 30 seconds), favorites, live one-time codes, password history and the Trash work here.
 /// </summary>
 public sealed class VaultView : UserControl
 {
@@ -30,7 +30,11 @@ public sealed class VaultView : UserControl
     public string Category { get; }
     public IReadOnlyList<VaultItem> Shown { get; private set; } = [];
     public VaultItem? Selected { get; private set; }
-    public SecurityReport Report { get; } = new(Vault.Items);
+    public SecurityReport Report { get; private set; } = new(Vault.Items);
+
+    /// <summary>The editor, while an item is being added or edited.</summary>
+    public ItemEditor? Editor { get; private set; }
+    public bool IsEditing => Editor != null;
 
     /// <summary>The one-time code on screen right now (self-test).</summary>
     public string? CurrentCode => _codeText?.Text.Replace(" ", "");
@@ -55,8 +59,13 @@ public sealed class VaultView : UserControl
 
         var head = new StackPanel { Margin = new Thickness(22, 24, 22, 12) };
         var titleRow = new DockPanel();
-        var add = Ui.SoonButton($"Adding to {Kinds.CategoryTitle(category).ToLowerInvariant()}", Ic.Add, null, "IconButton", "New item (Ctrl+N)");
-        add.FontSize = 15;
+        var add = new Button { Style = Ui.S("IconButton"), Content = Ui.Icon(Ic.Add, 15), ToolTip = "New item (Ctrl+N)" };
+        System.Windows.Automation.AutomationProperties.SetName(add, "New item");
+        add.Click += (_, _) =>
+        {
+            if (Kinds.ByKey(Category) is { } kind) BeginNew(kind.Kind);
+            else KindMenu(add);
+        };
         DockPanel.SetDock(add, Dock.Right);
         titleRow.Children.Add(add);
         var sort = Ui.SoonButton("Sorting", Ic.Sort, null, "IconButton", "Sort");
@@ -114,7 +123,25 @@ public sealed class VaultView : UserControl
         Refresh(keepSelection: false, selectId: selectedId);
     }
 
-    private void OnVaultChanged(object? sender, EventArgs e) => Refresh(keepSelection: true);
+    private void OnVaultChanged(object? sender, EventArgs e)
+    {
+        if (IsEditing) return; // the editor refreshes when it closes
+        Refresh(keepSelection: true);
+    }
+
+    /// <summary>A menu of item kinds; picking one starts a new item of that kind.</summary>
+    public void KindMenu(FrameworkElement anchor)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var k in Kinds.All)
+        {
+            var mi = new MenuItem { Header = Ui.MenuHeader(k.Glyph, k.Name) };
+            var kind = k.Kind;
+            mi.Click += (_, _) => BeginNew(kind);
+            menu.Items.Add(mi);
+        }
+        menu.IsOpen = true;
+    }
 
     public void FocusSearch()
     {
@@ -128,6 +155,7 @@ public sealed class VaultView : UserControl
 
     private void Refresh(bool keepSelection, string? selectId = null)
     {
+        Report = new SecurityReport(Vault.Items);
         Shown = Vault.Items.Where(i => Kinds.InCategory(i, Category) && i.Matches(_search.Text))
             .OrderBy(i => i.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
         _countText.Text = _search.Text.Length > 0
@@ -152,8 +180,9 @@ public sealed class VaultView : UserControl
         }
         if (Shown.Count == 0) _list.Children.Add(EmptyList());
 
+        if (IsEditing) return; // keep the editor open while the list filters
         var want = selectId != null ? Shown.FirstOrDefault(i => i.Id == selectId)
-            : keepSelection && Selected != null && Shown.Contains(Selected) ? Selected
+            : keepSelection && Selected != null ? Shown.FirstOrDefault(i => i.Id == Selected.Id)
             : null;
         Select(want ?? Shown.FirstOrDefault(), scroll: selectId != null);
     }
@@ -176,7 +205,8 @@ public sealed class VaultView : UserControl
         var b = new Button { Style = Ui.S("BaseButton"), Content = grid, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 1, 0, 1) };
         System.Windows.Automation.AutomationProperties.SetName(b, item.Title);
         var target = item;
-        b.Click += (_, _) => Select(target);
+        b.Click += (_, _) => { if (LeaveEditor()) Select(target); };
+        b.MouseDoubleClick += (_, _) => { if (Selected == target && !IsEditing) BeginEdit(); };
         return b;
     }
 
@@ -189,18 +219,30 @@ public sealed class VaultView : UserControl
         sp.Children.Add(Ui.Wrap(searching ? $"Nothing in {Kinds.CategoryTitle(Category).ToLowerInvariant()} matches \"{_search.Text}\"."
             : Category == "favorites" ? "Star an item to keep it here." : "Items you add will show here.", muted: true)
             .Also(t => t.TextAlignment = TextAlignment.Center));
+        if (!searching && Category != "favorites")
+        {
+            var add = new Button { Style = Ui.S("PrimaryButton"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(Ui.Icon(Ic.Add, 14).Also(i => i.Margin = new Thickness(0, 0, 8, 0)));
+            var kind = Kinds.ByKey(Category);
+            row.Children.Add(new TextBlock { Text = kind != null ? $"Add a {kind.Name.ToLowerInvariant()}" : "Add an item" });
+            add.Content = row;
+            add.Click += (_, _) => { if (kind != null) BeginNew(kind.Kind); else KindMenu(add); };
+            sp.Children.Add(add);
+        }
         return sp;
     }
 
     private void Move(int step)
     {
-        if (Shown.Count == 0) return;
+        if (Shown.Count == 0 || !LeaveEditor()) return;
         int i = Selected == null ? -1 : Shown.ToList().IndexOf(Selected);
         Select(Shown[Math.Clamp(i + step, 0, Shown.Count - 1)], scroll: true);
     }
 
     public void Select(VaultItem? item, bool scroll = false)
     {
+        Editor = null;
         Selected = item;
         _revealed.Clear();
         foreach (var (id, row) in _rows)
@@ -220,6 +262,11 @@ public sealed class VaultView : UserControl
         _codeText = _codeSeconds = null;
         _codeRing = null;
         _codeTimer.Stop();
+        if (Editor != null)
+        {
+            _detailHost.Content = Editor;
+            return;
+        }
         if (Selected is not VaultItem item)
         {
             _detailHost.Content = NoSelection();
@@ -283,7 +330,13 @@ public sealed class VaultView : UserControl
             Toaster.Show(item.Favorite ? $"{item.Title} added to favorites." : $"{item.Title} removed from favorites.");
         };
         actions.Children.Add(fav);
-        actions.Children.Add(Ui.SoonButton("Editing items", Ic.Pencil, "Edit").Also(b => b.Margin = new Thickness(0, 0, 8, 0)));
+        var edit = new Button { Style = Ui.S("GhostButton"), Margin = new Thickness(0, 0, 8, 0), ToolTip = "Edit (Ctrl+E)" };
+        var editRow = new StackPanel { Orientation = Orientation.Horizontal };
+        editRow.Children.Add(Ui.Icon(Ic.Pencil, 14).Also(i => i.Margin = new Thickness(0, 0, 8, 0)));
+        editRow.Children.Add(new TextBlock { Text = "Edit" });
+        edit.Content = editRow;
+        edit.Click += (_, _) => BeginEdit();
+        actions.Children.Add(edit);
         var more = new Button { Style = Ui.S("IconButton"), ToolTip = "More", Content = Ui.Icon(Ic.More, 16) };
         System.Windows.Automation.AutomationProperties.SetName(more, "More");
         more.Click += (_, _) => MoreMenu(more, item);
@@ -303,23 +356,103 @@ public sealed class VaultView : UserControl
         return dock;
     }
 
-    private static void MoreMenu(Button anchor, VaultItem item)
+    private void MoreMenu(Button anchor, VaultItem item)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        void Add(string glyph, string header, string feature)
+        void Add(string glyph, string header, Action click)
         {
             var mi = new MenuItem { Header = Ui.MenuHeader(glyph, header) };
-            mi.Click += (_, _) => Toaster.Soon(feature);
+            mi.Click += (_, _) => click();
             menu.Items.Add(mi);
         }
-        Add(Ic.Folder, "Move to folder…", "Moving items between folders");
-        Add(Ic.Team, "Share…", "Sharing items");
-        Add(Ic.SendClock, "Secure send…", "Secure send");
-        Add(Ic.Copy, "Duplicate", "Duplicating items");
-        if (item.Kind == ItemKind.Login) Add(Ic.History, "Password history", "Password history");
+        Add(Ic.Pencil, "Edit", BeginEdit);
+        Add(Ic.Copy, "Duplicate", () => Duplicate(item));
+        if (item.Secret != null || item.PasswordHistory.Count > 0)
+            Add(Ic.History, $"Password history ({item.PasswordHistory.Count})", () => new PasswordHistoryDialog(item).ShowDialog());
+        Add(Ic.Team, "Share…", () => Toaster.Soon("Sharing items"));
+        Add(Ic.SendClock, "Secure send…", () => Toaster.Soon("Secure send"));
         menu.Items.Add(new Separator());
-        Add(Ic.Delete, "Move to Trash", "Deleting items");
+        Add(Ic.Delete, "Move to Trash", () => TrashSelected());
         menu.IsOpen = true;
+    }
+
+    // ----- Adding, editing, deleting -----
+
+    /// <summary>Opens the editor on the selected item.</summary>
+    public void BeginEdit()
+    {
+        if (Selected == null || IsEditing) return;
+        Editor = new ItemEditor(Selected, isNew: false, EditorSaved, EditorClosed);
+        ShowDetail();
+    }
+
+    /// <summary>Opens the editor on a new, empty item of a kind.</summary>
+    public void BeginNew(ItemKind kind)
+    {
+        if (!LeaveEditor()) return;
+        var item = new VaultItem
+        {
+            Kind = kind,
+            Title = "",
+            Fields = Kinds.Template(kind),
+            Folder = Selected?.Folder ?? "Personal",
+            Favorite = Category == "favorites",
+        };
+        item.Color = Kinds.Palette[Random.Shared.Next(Kinds.Palette.Length)];
+        Editor = new ItemEditor(item, isNew: true, EditorSaved, EditorClosed);
+        foreach (var row in _rows.Values) row.ClearValue(BackgroundProperty);
+        ShowDetail();
+    }
+
+    private void EditorSaved(VaultItem item)
+    {
+        bool isNew = Editor?.IsNew == true;
+        Editor = null;
+        Vault.Upsert(item);
+        if (_search.Text.Length > 0 && !item.Matches(_search.Text)) _search.Text = "";
+        Refresh(keepSelection: false, selectId: Kinds.InCategory(item, Category) ? item.Id : null);
+        if (!Kinds.InCategory(item, Category)) MainWindow.Instance?.OpenItem(item);
+        Toaster.Show(isNew ? $"{item.Title} added to your vault." : $"{item.Title} saved.");
+    }
+
+    private void EditorClosed()
+    {
+        Editor = null;
+        Refresh(keepSelection: true);
+    }
+
+    /// <summary>Before leaving the editor: asks whether to throw away unsaved changes. True when it's OK to go on.</summary>
+    public bool LeaveEditor()
+    {
+        if (Editor == null) return true;
+        if (Editor.IsDirty && !Prompts.Confirm("Discard changes?", "You have changes that aren't saved. Leave without saving them?", "Discard")) return false;
+        Editor = null;
+        return true;
+    }
+
+    private void Duplicate(VaultItem item)
+    {
+        var copy = item.Clone();
+        copy.Id = Guid.NewGuid().ToString("N");
+        copy.Title = item.Title + " (copy)";
+        copy.Favorite = false;
+        copy.PasswordHistory = [];
+        copy.Created = copy.Modified = copy.LastUsed = DateTime.Now;
+        Vault.Upsert(copy);
+        Refresh(keepSelection: false, selectId: copy.Id);
+        Toaster.Show($"Made a copy of {item.Title}.");
+    }
+
+    /// <summary>Moves the selected item to the Trash (asks first, unless <paramref name="confirm"/> is false).</summary>
+    public void TrashSelected(bool confirm = true)
+    {
+        if (Selected is not VaultItem item) return;
+        if (confirm && !Prompts.Confirm("Move to Trash?", $"\"{item.Title}\" will move to the Trash. You can restore it from there for {Vault.TrashDays} days.", "Move to Trash")) return;
+        int index = Shown.ToList().IndexOf(item);
+        Vault.Trash(item);
+        var next = Shown.Count == 0 ? null : Shown[Math.Clamp(index, 0, Shown.Count - 1)];
+        Select(next);
+        Toaster.Show($"{item.Title} moved to the Trash.");
     }
 
     // Field rows: label above the value, actions on the right.
@@ -361,14 +494,14 @@ public sealed class VaultView : UserControl
     private Border FieldRow(Field f, VaultItem item)
     {
         if (!f.Secret)
-            return Row(f.Label, ValueText(f.Value, f.Monospace), ActionButton(Ic.Copy, $"Copy {f.Label.ToLowerInvariant()}", () => SecureClipboard.Copy(f.Value, f.Label, secret: false)));
+            return Row(f.Label, ValueText(f.Value, f.Monospace), ActionButton(Ic.Copy, $"Copy {f.Label.ToLowerInvariant()}", () => { SecureClipboard.Copy(f.Value, f.Label, secret: false); Vault.Touch(item); }));
 
         string key = item.Id + "/" + f.Label;
         bool shown = _revealed.Contains(key);
         var value = ValueText(shown ? f.Value : Mask(f.Value), f.Monospace || !shown);
         return Row(f.Label, value,
             ActionButton(shown ? Ic.EyeOff : Ic.Eye, shown ? "Hide" : "Show", () => ToggleReveal(f.Label)),
-            ActionButton(Ic.Copy, $"Copy {f.Label.ToLowerInvariant()}", () => SecureClipboard.Copy(f.Value, f.Label)));
+            ActionButton(Ic.Copy, $"Copy {f.Label.ToLowerInvariant()}", () => { SecureClipboard.Copy(f.Value, f.Label); Vault.Touch(item); }));
     }
 
     private Border PasswordRow(VaultItem item, Field? field = null)
@@ -390,7 +523,7 @@ public sealed class VaultView : UserControl
         return Row(label, value,
             ActionButton(shown ? Ic.EyeOff : Ic.Eye, shown ? "Hide" : "Show", () => ToggleReveal(label)),
             ActionButton(Ic.Refresh, "Generate a new password", () => MainWindow.Instance?.GoTo("generator")),
-            ActionButton(Ic.Copy, "Copy password (Ctrl+Shift+C)", () => SecureClipboard.Copy(password, label)));
+            ActionButton(Ic.Copy, "Copy password (Ctrl+Shift+C)", () => { SecureClipboard.Copy(password, label); Vault.Touch(item); }));
     }
 
     private Border CodeRow(VaultItem item)
@@ -414,7 +547,7 @@ public sealed class VaultView : UserControl
         line.Children.Add(ringGrid);
 
         return Row("One-time code", line,
-            ActionButton(Ic.Copy, "Copy one-time code (Ctrl+Shift+O)", () => SecureClipboard.Copy(Totp.Now(item.TotpSecret!), "One-time code")));
+            ActionButton(Ic.Copy, "Copy one-time code (Ctrl+Shift+O)", () => { SecureClipboard.Copy(Totp.Now(item.TotpSecret!), "One-time code"); Vault.Touch(item); }));
     }
 
     private void UpdateCode()
@@ -503,7 +636,8 @@ public sealed class VaultView : UserControl
     /// <summary>Ctrl+Shift+U copies the username, Ctrl+Shift+C the password and Ctrl+Shift+O the one-time code.</summary>
     public bool HandleCopyShortcut(Key key)
     {
-        if (Selected is not VaultItem item) return false;
+        if (Selected is not VaultItem item || IsEditing) return false;
+        Vault.Touch(item);
         switch (key)
         {
             case Key.U when item.Username != null: SecureClipboard.Copy(item.Username, "Username", secret: false); return true;

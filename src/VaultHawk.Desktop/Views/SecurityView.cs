@@ -73,7 +73,9 @@ public sealed class SecurityView : UserControl
         sp.Children.Add(row);
         sp.Children.Add(Ui.Progress(r.Score, 8).Also(p => p.Margin = new Thickness(0, 12, 0, 12)));
         int atRisk = r.AtRisk.Count();
-        sp.Children.Add(Ui.Wrap(atRisk == 0
+        sp.Children.Add(Ui.Wrap(r.Checked.Count == 0
+            ? "Add logins to your vault and VaultHawk will check their passwords here."
+            : atRisk == 0
             ? $"All {r.Checked.Count} passwords look good."
             : $"{atRisk} of {r.Checked.Count} passwords need attention. Fix the weak and reused ones first; they count the most.", size: 13, lineHeight: 19)
             .Also(t => t.SetResourceReference(TextBlock.ForegroundProperty, "Brush.HeroMuted")));

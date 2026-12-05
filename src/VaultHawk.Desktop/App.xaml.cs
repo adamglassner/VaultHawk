@@ -41,6 +41,10 @@ public partial class App : Application
             if (e.Args[i] == "--page") StartPage = e.Args[i + 1].ToLowerInvariant();
         }
 
+        // Automated runs use a throwaway vault in a temporary folder, never the real one.
+        if (SelfTest.IsRunning || Screenshots.IsRunning)
+            Vault.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "VaultHawk-test-" + Guid.NewGuid().ToString("N")[..8], "vault.vaulthawk");
+
         // One VaultHawk at a time: a second launch brings the running one to the front.
         if (!SelfTest.IsRunning && !Screenshots.IsRunning)
         {
