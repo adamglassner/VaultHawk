@@ -4,7 +4,7 @@
 
 A free password manager for Windows from **Bytehawk Studio**, part of the Hawk suite. It keeps logins, payment cards, identities, secure notes, SSH keys, Wi-Fi networks, software licenses and bank accounts in one vault locked by your master password, generates strong passwords, shows one-time codes and checks your passwords for problems. It uses Bytehawk's Hawkline look (the same left sidebar as GuardHawk, LedgerHawk, NoteHawk and the other Hawk apps).
 
-> **Preview (0.4.0).** Your vault is real now: it's saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id. You can add, edit and delete items. VaultHawk Server (sync, sharing, Secure Send, emergency access) is being built next. It's an early preview, so keep a copy of your important passwords somewhere else too for now.
+> **Preview (0.5.0).** Your vault is saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id, and syncs through your own [VaultHawk Server](server/) if you want it to. It's an early preview, so keep a copy of your important passwords somewhere else too for now.
 
 ## What works
 
@@ -16,6 +16,10 @@ A free password manager for Windows from **Bytehawk Studio**, part of the Hawk s
 - **Breach checks:** Security › Check now looks your passwords up in Have I Been Pwned's breach list without sending them (only 5 characters of each hash leave your PC).
 - **Auto-type:** Ctrl+Alt+A in any sign-in window types the matching login.
 - **Browser extension** (Chrome, Edge, Brave, Firefox): fills logins, one-time codes, cards and addresses on the right sites, saves new logins and password changes, suggests strong passwords, and keeps your **passkeys**. See [extension/](extension/).
+- **Sync (Devices & sync):** sign in to your own [VaultHawk Server](server/) and your vault stays the same on every PC, end-to-end encrypted. See the devices signed in to your account and sign one out.
+- **Sharing & family:** shared collections (Family, Office…) with view-only, edit or manage access for each person, an activity log, and Share… on any item to move it in.
+- **Secure send:** a link for a password, a note or a file that expires after a time or a number of views, with an optional password. The key is in the link, so the server can't read it. Also from an item's More › Secure send….
+- **Emergency access:** pick trusted people who can ask for your vault; they get in (view-only or take over) only if you don't turn the request down within the waiting period you chose.
 - **Adding and editing:** New item (Ctrl+N) for logins, payment cards, identities, secure notes, SSH keys, Wi-Fi networks, software licenses and bank accounts. Each kind starts with the right fields; add your own, make any field secret, pick a folder, tags and a color, and generate a password right in the editor. Edit with the Edit button, Ctrl+E or a double-click. Save with Ctrl+S.
 - **One-time codes:** paste the setup key or otpauth:// link a site gives you, and VaultHawk shows the live six-digit code.
 - **Password history:** changing a password keeps the last ten old ones on the item.
@@ -59,8 +63,7 @@ The sample vault (opened from the lock screen) has 22 items for a made-up person
 
 ## Planned
 
-- VaultHawk Server (self-hosted, end-to-end encrypted): sync between PCs, devices, shared Family collections, Secure Send and emergency access
-- Android and iOS apps
+- Android and iOS apps (they'll sync through the same VaultHawk Server)
 
 ## Run it
 
@@ -79,7 +82,7 @@ The sample vault (opened from the lock screen) has 22 items for a made-up person
 | `src/VaultHawk.Desktop/Services/Importer.cs` | Import from other password managers and browsers; JSON/CSV export |
 | `src/VaultHawk.Desktop/Services/WindowsHello.cs`, `Breaches.cs`, `AutoType.cs` | Windows Hello unlock, breach checks, auto-type |
 | `src/VaultHawk.Desktop/Services/Vault.cs` | The open vault (create, unlock, save, lock, Trash), one-time codes (RFC 6238), the self-clearing clipboard and the security report |
-| `src/VaultHawk.Desktop/Views` | Lock screen, Home, Vault and the item editor, Generator, Security, Trash, dialogs and "coming soon" pages |
+| `src/VaultHawk.Desktop/Views` | Lock screen, Home, Vault and the item editor, Generator, Security, Trash, Devices & sync, Sharing, Secure send, Emergency access, and dialogs |
 | `src/VaultHawk.Desktop/Services` | Also settings, theme, self-test and screenshots (used by CI) |
 | `src/VaultHawk.Desktop/Services/BrowserBridge.cs`, `Passkeys.cs` | Talking to the browser extension; the passkey authenticator |
 | `extension/` | The browser extension (Manifest V3); `scripts/build-extension.js` builds it, `tests/extension.test.js` tests it |

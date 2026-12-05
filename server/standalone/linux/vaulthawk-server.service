@@ -1,0 +1,22 @@
+[Unit]
+Description=VaultHawk Server (sync for the VaultHawk to-do list)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=vaulthawk
+Group=vaulthawk
+WorkingDirectory=/opt/vaulthawk-server
+ExecStart=/opt/vaulthawk-server/VaultHawkServer
+Environment=VH_DATA=/var/lib/vaulthawk-server
+Environment=VH_PORT=8590
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/vaulthawk-server
+
+[Install]
+WantedBy=multi-user.target

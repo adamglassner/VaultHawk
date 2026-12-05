@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 (2026-12-04)
+
+VaultHawk Server: sync, sharing, Secure Send and emergency access. Needs VaultHawk Server 1.0.0 (install it from Bytehawk Servers in the launcher, or see [server/](server/)).
+
+- **Devices & sync:** sign in to (or create) an account on your own VaultHawk Server and your vault syncs with every PC signed in to it: after you unlock, a few seconds after each change, and every five minutes. Each item is encrypted on your PC with your account's data key before it's sent; the server can't read anything. The newer edit of an item wins; it works offline and catches up later. See and sign out other devices. A recovery key is shown once when you create the account.
+- **Sharing & family:** shared collections with view-only, edit or manage access, invites by username, role changes, removing people, leaving, renaming, deleting (items move back to your own vault) and an activity log. Items in a collection are encrypted with its key, which is sealed to each member's public key. Share… in an item's More menu moves it into a collection; view-only items can't be edited or deleted.
+- **Secure send:** text or files up to 50 MB, expiring after 1 hour to 30 days or a number of views, with an optional password. The link carries the key after the #, which browsers never send to the server; recipients open it in any browser. List and delete your sends. Secure send… in an item's More menu starts one with the item's details.
+- **Emergency access:** add trusted contacts (view-only or take over) with a waiting period of 1 to 90 days. They accept, can request access, and get in when you approve or the wait runs out without you turning it down. Open someone's vault read-only, or set a new password for their account with take-over access.
+- The sidebar shows when the vault last synced (or what went wrong).
+
 ## 0.4.0 (2026-12-04)
 
 The browser extension and passkeys.

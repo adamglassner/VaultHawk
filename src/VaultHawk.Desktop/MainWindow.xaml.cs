@@ -56,6 +56,8 @@ public partial class MainWindow : Window
         }
         UpdateThemeButton();
         RestorePlacement();
+        SyncService.Start();
+        SyncService.StatusChanged += (_, _) => UpdateStatus();
 
         Loaded += async (_, _) =>
         {
@@ -110,6 +112,10 @@ public partial class MainWindow : Window
             "import" => new ImportExportView(),
             "autofill" => new AutofillView(),
             "passkeys" => new PasskeysView(),
+            "devices" => new DevicesView(),
+            "sharing" => new SharingView(),
+            "send" => new SendsView(),
+            "emergency" => new EmergencyView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -223,6 +229,12 @@ public partial class MainWindow : Window
             StatusText.Text = Vault.SaveError == null
                 ? "Saved on this PC with AES-256 and Argon2id. " + (AutoLockMinutes > 0 ? $"Locks after {AutoLockMinutes} minutes idle." : "Auto-lock is off.")
                 : "The last change couldn't be saved: " + Vault.SaveError;
+            if (Vault.SaveError == null && Vault.Sync is { } sync)
+            {
+                StatusTitle.Text = SyncService.IsSyncing ? "Syncing…" : sync.NeedsSignIn ? "Sync: sign in again" : sync.LastError != null ? "Sync problem" : "Synced";
+                StatusText.Text = sync.LastError
+                    ?? (sync.LastSync is DateTime t ? $"Encrypted and synced with {new Uri(sync.ServerUrl).Host} {SyncUi.Ago(t)}." : $"Encrypted and syncing with {new Uri(sync.ServerUrl).Host}.");
+            }
         }
     }
 

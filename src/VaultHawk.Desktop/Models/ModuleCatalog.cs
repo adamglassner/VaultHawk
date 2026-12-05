@@ -56,7 +56,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "sharing", Title = "Sharing & family", Glyph = Ic.Team,
+            IsComingSoon = false, Key = "sharing", Title = "Sharing & family", Glyph = Ic.Team,
             Tagline = "Shared collections for your household or team.",
             Description = "Share some items without sharing your whole vault. Put the Wi-Fi password, streaming logins and house codes in a Family collection that everyone can use, give someone read-only access or let them edit, and take access away at any time. Each person keeps their own master password; shared items are encrypted to each member. The sample already has a Family collection.",
             PrimaryAction = "New collection",
@@ -65,16 +65,15 @@ public static class ModuleCatalog
             Features =
             [
                 "Shared collections (Family, Work…)",
-                "Invite people by email through VaultHawk Server",
+                "Invite people who have an account on your VaultHawk Server",
                 "View-only, can edit and manage permissions",
-                "Hide passwords but still allow autofill",
-                "Take back access at any time",
+                                "Take back access at any time",
                 "Activity log of who changed what",
             ],
         },
         new()
         {
-            Key = "send", Title = "Secure send", Glyph = Ic.SendClock,
+            IsComingSoon = false, Key = "send", Title = "Secure send", Glyph = Ic.SendClock,
             Tagline = "Send a password or file with a link that expires.",
             Description = "Send a password, a note or a file to someone who doesn't use VaultHawk. The contents are encrypted before they leave your PC, and the key is in the link itself, so the server can't read them. Links can expire after a time or a number of views and can be protected with a password.",
             PrimaryAction = "New send",
@@ -82,7 +81,7 @@ public static class ModuleCatalog
             Columns = ["Send", "Type", "Views", "Expires"],
             Features =
             [
-                "Send text or files up to 100 MB",
+                "Send text or files up to 50 MB",
                 "Expire after a date or a number of views",
                 "Optional password on the link",
                 "End-to-end encrypted, the key stays in the link",
@@ -129,7 +128,7 @@ public static class ModuleCatalog
         },
         new()
         {
-            Key = "emergency", Title = "Emergency access", Glyph = Ic.PersonHeart,
+            IsComingSoon = false, Key = "emergency", Title = "Emergency access", Glyph = Ic.PersonHeart,
             Tagline = "Let someone you trust get in if something happens to you.",
             Description = "Pick a trusted person who can ask for access to your vault in an emergency. You choose a waiting period; if you don't turn the request down in that time, they get view-only or full access. You can see and cancel requests at any time.",
             PrimaryAction = "Add trusted contact",
@@ -141,12 +140,12 @@ public static class ModuleCatalog
                 "Waiting period from 1 to 90 days",
                 "View-only or take-over access",
                 "Turn down a request at any time",
-                "Notifications for every request",
+                "See and turn down requests at any time",
             ],
         },
         new()
         {
-            Key = "devices", Title = "Devices & sync", Glyph = Ic.CloudSync,
+            IsComingSoon = false, Key = "devices", Title = "Devices & sync", Glyph = Ic.CloudSync,
             Tagline = "Keep your vault in sync through your own VaultHawk Server.",
             Description = "Like the other Bytehawk apps, VaultHawk will sync through a server you host yourself (Windows, Linux or Docker). The vault is encrypted on your PC before it's sent, so the server only ever stores data it can't read. See which devices are signed in, sign one out, and keep working offline; changes sync when you're back.",
             PrimaryAction = "Connect to a server",
@@ -158,7 +157,7 @@ public static class ModuleCatalog
                 "End-to-end encrypted sync",
                 "Works offline; syncs when it can",
                 "Sign out a lost device",
-                "Phone apps for Android and iOS",
+                "Phone apps for Android and iOS (coming soon)",
                 "Admin panel for families and small teams",
             ],
         },

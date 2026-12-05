@@ -435,11 +435,46 @@ public sealed class VaultView : UserControl
         if (item.Kind == ItemKind.Login) Add(Ic.Keyboard, "Auto-type into the last window", () => AutoType.TypeIntoPreviousWindow(item));
         if (item.Secret != null || item.PasswordHistory.Count > 0)
             Add(Ic.History, $"Password history ({item.PasswordHistory.Count})", () => new PasswordHistoryDialog(item).ShowDialog());
-        Add(Ic.Team, "Share…", () => Toaster.Soon("Sharing items"));
-        Add(Ic.SendClock, "Secure send…", () => Toaster.Soon("Secure send"));
+        Add(Ic.Team, "Share…", () => ShareItem(item));
+        Add(Ic.SendClock, "Secure send…", () => SendItem(item));
         menu.Items.Add(new Separator());
         Add(Ic.Delete, "Move to Trash", () => TrashSelected());
         menu.IsOpen = true;
+    }
+
+    /// <summary>Moves an item into a shared collection (or back to your own vault).</summary>
+    private void ShareItem(VaultItem item)
+    {
+        if (!SyncService.SignedIn)
+        {
+            Toaster.Show("Sharing works through VaultHawk Server. Set it up in Devices & sync.");
+            MainWindow.Instance?.GoTo("devices");
+            return;
+        }
+        if (!SyncService.CanEdit(item)) { Toaster.Show($"You can only view items in {item.Collection}."); return; }
+        var d = new ShareItemDialog(item);
+        if (d.ShowDialog() != true || d.ShareId == item.ShareId) return;
+        SyncService.MoveToShare(item, d.ShareId);
+        Toaster.Show(d.ShareId == null ? $"{item.Title} is back in your own vault." : $"{item.Title} is now shared in {SyncService.Share(d.ShareId)?.Name}.");
+    }
+
+    /// <summary>Starts a secure send with this item's main secret.</summary>
+    private static void SendItem(VaultItem item)
+    {
+        if (!SyncService.SignedIn)
+        {
+            Toaster.Show("Secure send works through VaultHawk Server. Set it up in Devices & sync.");
+            MainWindow.Instance?.GoTo("devices");
+            return;
+        }
+        var lines = new List<string>();
+        if (!string.IsNullOrEmpty(item.Website)) lines.Add($"Website: {item.Website}");
+        if (!string.IsNullOrEmpty(item.Username)) lines.Add($"Username: {item.Username}");
+        if (!string.IsNullOrEmpty(item.Password)) lines.Add($"Password: {item.Password}");
+        lines.AddRange(item.Fields.Where(f => f.Value.Length > 0).Select(f => $"{f.Label}: {f.Value}"));
+        string text = string.Join(Environment.NewLine, lines);
+        if (item.Notes.Length > 0) text += (text.Length > 0 ? Environment.NewLine + Environment.NewLine : "") + item.Notes;
+        SendsView.NewSend(item.Title, text);
     }
 
     // ----- Adding, editing, deleting -----
@@ -448,6 +483,7 @@ public sealed class VaultView : UserControl
     public void BeginEdit()
     {
         if (Selected == null || IsEditing) return;
+        if (!SyncService.CanEdit(Selected)) { Toaster.Show($"You can only view items in {Selected.Collection}."); return; }
         Editor = new ItemEditor(Selected, isNew: false, EditorSaved, EditorClosed);
         ShowDetail();
     }
@@ -534,6 +570,7 @@ public sealed class VaultView : UserControl
     public void TrashSelected(bool confirm = true)
     {
         if (Selected is not VaultItem item) return;
+        if (!SyncService.CanEdit(item)) { Toaster.Show($"You can only view items in {item.Collection}."); return; }
         if (confirm && !Prompts.Confirm("Move to Trash?", $"\"{item.Title}\" will move to the Trash. You can restore it from there for {Vault.TrashDays} days.", "Move to Trash")) return;
         int index = Shown.ToList().IndexOf(item);
         Vault.Trash(item);

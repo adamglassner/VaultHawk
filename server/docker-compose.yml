@@ -1,0 +1,15 @@
+# VaultHawk Server with Docker Compose:  docker compose up -d   then open http://<this machine>:8590
+services:
+  vaulthawk:
+    image: ghcr.io/adamglassner/vaulthawk-server:latest
+    container_name: vaulthawk-server
+    restart: unless-stopped
+    ports:
+      - "8590:8590"
+    volumes:
+      - ./vaulthawk-data:/data
+    environment:
+      # Optional: create the first admin here instead of on the web panel's setup page
+      # VH_ADMIN_USERNAME: admin
+      # VH_ADMIN_PASSWORD: change-me-please
+      TZ: America/New_York

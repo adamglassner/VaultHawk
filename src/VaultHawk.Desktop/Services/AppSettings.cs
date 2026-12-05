@@ -48,6 +48,9 @@ public sealed class AppSettings
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
 
+    /// <summary>The VaultHawk Server address last signed in to (to fill in the sign-in form).</summary>
+    public string? LastSyncServer { get; set; }
+
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaultHawk");
     private static string FilePath => Path.Combine(Root, "settings.json");
 

@@ -1,0 +1,17 @@
+{
+  "password": "correct horse battery staple ✓",
+  "kdfSalt": "AAECAwQFBgcICQoLDA0ODw==",
+  "iterations": 1000,
+  "authSecret": "orGPHwfislCfwUXNnxHgBhByfcbEoMLw/gzIuxaVfrc=",
+  "kek": "nedt13IIU9ZNTIrTVc4PcsvWq8vXezqwq/uLRqIjQdk=",
+  "dataKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=",
+  "wrapNonce": "yMnKy8zNzs/Q0dLT",
+  "wrappedKey": "v1.yMnKy8zNzs/Q0dLT9PhqcwlGjrXWyJu+HTBD0JTNM5Ugh/6siu9Uk0tNLg7GR4Qw1EVs4v2Lw0DqcVG7",
+  "record": "{\"Id\":\"abc\",\"Kind\":\"Login\",\"Title\":\"Northwind Mail\",\"Username\":\"alex\",\"Password\":\"t7#Qm2v!Rk9pL@x4Wz\"}",
+  "recordNonce": "AQIDBAUGBwgJCgsM",
+  "recordPayload": "v1.AQIDBAUGBwgJCgsMW0/OKopUfMMBlXTOZOKwb1VE/epZNESXcJJVDhJaQ865eVdJBxk5fh58i4VZztPqVBUzRpbhkYVcYyxhhCh1NWvbqCk14bB6pLlJikKBO1S29zTQn53S5u5WBVZluVRauF+XnVa4TmZdbong/hifIt5caVrSUg==",
+  "recoveryKeyBytes": "MjM0NTY3ODk6Ozw9Pj9AQUJDREU=",
+  "recoveryKeyText": "GIZT-INJW-G44D-SOR3-HQ6T-4P2A-IFBE-GRCF",
+  "recoveryAuth": "XJ9LarQDOeWchqttqmhcBYCQtXfjUXp0DrKFIbqp0K4=",
+  "recoveryKek": "fXMmii3zn/2a5FijyGf7RVfhfG511S25ZcwU3jx2apU="
+}

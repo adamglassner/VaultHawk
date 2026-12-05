@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>VaultHawk Secure Send</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  :root { --bg:#F4F8F9; --card:#fff; --text:#0F2529; --muted:#56707A; --border:#D8E6E8; --accent:#0B7C86; --accent-text:#fff; --alt:#EAF3F4; --danger:#CF3048; --hero:#0B2A30; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0E1517; --card:#152022; --text:#E9F3F4; --muted:#9DB6BB; --border:#2A3B3F; --accent:#3CC4CC; --accent-text:#04272B; --alt:#1B282B; --hero:#081113; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; display:flex; flex-direction:column; align-items:center; }
+  header { width:100%; background:var(--hero); color:#fff; padding:14px 22px; display:flex; align-items:center; gap:10px; font-weight:700; }
+  header img { width:28px; height:28px; }
+  main { width:100%; max-width:560px; padding:32px 18px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:26px; box-shadow:0 10px 30px rgba(0,0,0,.06); }
+  h1 { font-size:21px; margin:0 0 6px; }
+  p { color:var(--muted); margin:0 0 16px; }
+  button { background:var(--accent); color:var(--accent-text); border:0; border-radius:10px; padding:11px 18px; font:600 15px "Segoe UI", sans-serif; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
+  input { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--text); font:inherit; margin-bottom:12px; }
+  pre { white-space:pre-wrap; word-break:break-word; background:var(--alt); border-radius:10px; padding:14px; font:14px/1.5 "Cascadia Mono", Consolas, monospace; margin:0 0 14px; }
+  .err { color:var(--danger); margin:0 0 12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  footer { color:var(--muted); font-size:12.5px; padding:0 18px 28px; text-align:center; }
+</style>
+</head>
+<body>
+<header><img src="/logo.png" alt="">VaultHawk Secure Send</header>
+<main><div class="card" id="card"><h1>Loading…</h1></div></main>
+<footer>Encrypted end to end: this page decrypts it in your browser with the key in the link. The server can't read it.</footer>
+<script>
+'use strict';
+const card = document.getElementById('card');
+const id = location.pathname.split('/').filter(Boolean).pop();
+const keyText = location.hash.slice(1);
+const enc = new TextEncoder();
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const b64 = (u8) => btoa(String.fromCharCode(...u8));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const unb64url = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); return unb64(s + '==='.slice((s.length + 3) % 4)); };
+let accessSecret = null;
+
+function show(html) { card.innerHTML = html; }
+
+async function decrypt(sealedBytes, aad) {
+  const key = await crypto.subtle.importKey('raw', unb64url(keyText), 'AES-GCM', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealedBytes.slice(0, 12), additionalData: enc.encode(aad) }, key, sealedBytes.slice(12));
+  return new Uint8Array(plain);
+}
+
+async function secretFor(password) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('vh-send-access:' + id), iterations: 100000 }, base, 256);
+  return b64(new Uint8Array(bits));
+}
+
+function start() {
+  if (!id || !keyText) return show('<h1>This link is incomplete</h1><p>Secure Send links have a key at the end (after #). Ask the person who sent it to copy the whole link again.</p>');
+  show('<h1>Someone sent you something</h1><p>It was shared with VaultHawk Secure Send. Opening it may count as one of a limited number of views.</p><button id="go">Open it</button>');
+  document.getElementById('go').onclick = () => open();
+}
+
+function askPassword(error) {
+  show(`<h1>This send has a password</h1><p>Enter the password the sender gave you.</p>${error ? `<div class="err">${esc(error)}</div>` : ''}<input id="pw" type="password" autocomplete="off" autofocus><button id="go">Open</button>`);
+  const go = async () => { accessSecret = await secretFor(document.getElementById('pw').value); open(); };
+  document.getElementById('go').onclick = go;
+  document.getElementById('pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+}
+
+async function open() {
+  show('<h1>Opening…</h1>');
+  let r;
+  try {
+    r = await fetch(`/api/v1/public/sends/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessSecret }) });
+  } catch (_) { return show('<h1>Couldn\'t reach the server</h1><p>Check your connection and reload the page.</p>'); }
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 401) return askPassword(body.error === 'bad_password' ? 'That password isn\'t right.' : '');
+  if (!r.ok) return show(`<h1>${r.status === 410 ? 'This send has expired' : 'Not available'}</h1><p>${esc(body.message || 'This send doesn\'t exist anymore.')}</p>`);
+  let data;
+  try {
+    const sealed = body.payload.startsWith('v1.') ? unb64(body.payload.slice(3)) : unb64(body.payload);
+    data = JSON.parse(new TextDecoder().decode(await decrypt(sealed, 'vh-send-v1:' + id)));
+  } catch (_) { return show('<h1>Couldn\'t decrypt it</h1><p>The key in the link doesn\'t match. Make sure you copied the whole link.</p>'); }
+  const left = body.viewsLeft >= 0 ? ` · ${body.viewsLeft} view${body.viewsLeft === 1 ? '' : 's'} left` : '';
+  const until = `Available until ${new Date(body.expiresAt).toLocaleString()}${left}.`;
+  if (body.kind === 'text') {
+    show(`<h1>${esc(data.title || 'Secure Send')}</h1><p>${esc(until)}</p><pre id="text"></pre><div class="row"><button id="copy">Copy</button></div>`);
+    document.getElementById('text').textContent = data.text;
+    document.getElementById('copy').onclick = async () => { await navigator.clipboard.writeText(data.text); document.getElementById('copy').textContent = 'Copied'; };
+  } else {
+    show(`<h1>${esc(data.fileName || 'File')}</h1><p>${esc(until)} ${(body.fileSize / 1024 / 1024).toFixed(1)} MB.</p><button id="dl">Download</button>`);
+    document.getElementById('dl').onclick = async () => {
+      document.getElementById('dl').textContent = 'Downloading…';
+      const f = await fetch(`/api/v1/public/sends/${encodeURIComponent(id)}/file`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessSecret }) });
+      if (!f.ok) { document.getElementById('dl').textContent = 'Couldn\'t download it'; return; }
+      const plain = await decrypt(new Uint8Array(await f.arrayBuffer()), 'vh-send-file-v1:' + id);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([plain], { type: data.mime || 'application/octet-stream' }));
+      a.download = data.fileName || 'file';
+      a.click();
+      document.getElementById('dl').textContent = 'Download again';
+    };
+  }
+}
+
+start();
+</script>
+</body>
+</html>

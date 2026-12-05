@@ -42,6 +42,39 @@ public sealed class VaultData
     public DateTime Created { get; set; } = DateTime.Now;
     public DateTime Modified { get; set; } = DateTime.Now;
     public List<VaultItem> Items { get; set; } = [];
+    /// <summary>The VaultHawk Server account this vault syncs with (null when it doesn't). Encrypted with the vault.</summary>
+    public SyncState? Sync { get; set; }
+}
+
+/// <summary>What a vault needs to sync: the account's session, keys, and how far each place has been synced.</summary>
+public sealed class SyncState
+{
+    public string ServerUrl { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string Token { get; set; } = "";
+    /// <summary>The account's data key (base64). The server only has it sealed with the account password.</summary>
+    public string DataKey { get; set; } = "";
+    public string? PublicKey { get; set; }
+    public string? PrivateKey { get; set; }
+    public long LastSeq { get; set; }
+    /// <summary>For each record: the edit time (Unix ms) the server last had, to spot local changes.</summary>
+    public Dictionary<string, long> Known { get; set; } = [];
+    public Dictionary<string, ShareState> Shares { get; set; } = [];
+    public DateTime? LastSync { get; set; }
+    public string? LastError { get; set; }
+    /// <summary>The server signed this device out (password changed, removed in the panel): sign in again.</summary>
+    public bool NeedsSignIn { get; set; }
+}
+
+public sealed class ShareState
+{
+    public string Name { get; set; } = "";
+    public string Owner { get; set; } = "";
+    public string Role { get; set; } = "viewer";
+    public string Key { get; set; } = "";
+    public long LastSeq { get; set; }
+    public Dictionary<string, long> Known { get; set; } = [];
+    public List<string> Members { get; set; } = [];
 }
 
 /// <summary>The file on disk: a small readable JSON header plus the encrypted vault.</summary>
@@ -84,6 +117,9 @@ public static class VaultFile
     };
 
     private static readonly JsonSerializerOptions HeaderJson = new() { WriteIndented = true };
+
+    public static string SerializeItem(VaultItem item) => JsonSerializer.Serialize(item, Json);
+    public static VaultItem? DeserializeItem(string json) => JsonSerializer.Deserialize<VaultItem>(json, Json);
 
     /// <summary>Argon2id → 32-byte key. Slow on purpose; call it off the UI thread.</summary>
     public static byte[] DeriveKey(string password, KdfParams p)

@@ -148,8 +148,10 @@ public sealed class VaultItem
     /// <summary>Background of the monogram tile.</summary>
     public string Color { get; set; } = "#0B7C86";
     public string Folder { get; set; } = "Personal";
-    /// <summary>"My vault" or a shared collection such as "Family".</summary>
+    /// <summary>"My vault" or a shared collection such as "Family" (its name; kept up to date by sync).</summary>
     public string Collection { get; set; } = "My vault";
+    /// <summary>The shared collection on VaultHawk Server this item is in, or null for your own vault.</summary>
+    public string? ShareId { get; set; }
     public bool Favorite { get; set; }
 
     // Logins

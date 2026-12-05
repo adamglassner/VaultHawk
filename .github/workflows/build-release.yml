@@ -85,12 +85,34 @@ jobs:
           & $tar -a -c -f "dist/VaultHawk-Extension-$v-firefox.zip" -C dist/extension/firefox *
           Get-ChildItem dist/VaultHawk-Extension-*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1KB)) KB" }
 
-      - name: Self-test (crypto, vault file, lock screen, editor, every page and category, both themes)
+      - name: Start a VaultHawk Server for the sync self-test
+        shell: pwsh
+        run: |
+          dotnet publish server/VaultHawk.Server/VaultHawk.Server.csproj -c Release -o "$env:RUNNER_TEMP/vhserver" --nologo -v q
+          if ($LASTEXITCODE) { throw 'Server publish failed' }
+          $env:VH_DATA = Join-Path $env:RUNNER_TEMP 'vhserver-data'
+          $env:VH_PORT = '8599'
+          $env:VH_ADMIN_USERNAME = 'ciadmin'
+          $env:VH_ADMIN_PASSWORD = 'ci-admin-password-1'
+          $exe = Join-Path $env:RUNNER_TEMP 'vhserver/VaultHawkServer.exe'
+          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:RUNNER_TEMP/vhserver" -Filter 'VaultHawk*Server.exe' | Select-Object -First 1).FullName }
+          Start-Process $exe -WorkingDirectory "$env:RUNNER_TEMP/vhserver" -RedirectStandardOutput "$env:RUNNER_TEMP/vhserver.log" -RedirectStandardError "$env:RUNNER_TEMP/vhserver.err"
+          $ok = $false
+          for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
+            Start-Sleep -Milliseconds 500
+            try { Invoke-RestMethod http://localhost:8599/api/v1/info | Out-Null; $ok = $true } catch { }
+          }
+          if (-not $ok) { Get-Content "$env:RUNNER_TEMP/vhserver.log", "$env:RUNNER_TEMP/vhserver.err" -ErrorAction SilentlyContinue | Write-Host; throw 'Server did not start' }
+          "VH_TEST_SERVER=http://localhost:8599" >> $env:GITHUB_ENV
+          "VH_TEST_ADMIN_USER=ciadmin" >> $env:GITHUB_ENV
+          "VH_TEST_ADMIN_PASSWORD=ci-admin-password-1" >> $env:GITHUB_ENV
+
+      - name: Self-test (crypto, vault file, lock screen, editor, sync, every page and category, both themes)
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $p = Start-Process dist/VaultHawk.exe -ArgumentList '--self-test', "`"$out`"" -PassThru
-          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; if (Test-Path $out) { Get-Content $out | Write-Host }; throw 'Self-test timed out' }
+          if (-not $p.WaitForExit(480000)) { Stop-Process -Id $p.Id -Force; if (Test-Path $out) { Get-Content $out | Write-Host }; throw 'Self-test timed out' }
           if (Test-Path $out) { Get-Content $out | Tee-Object -Variable lines | Write-Host } else { $lines = @('(no output file)') }
           "## Self-test`n``````n$($lines -join "`n")`n``````" >> $env:GITHUB_STEP_SUMMARY
           foreach ($l in $lines | Where-Object { $_ -like 'FAIL*' }) { Write-Host "::error::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
@@ -132,6 +154,22 @@ jobs:
             dist/VaultHawk-*-win-x64.zip
             dist/VaultHawk-Extension-*.zip
 
+      - name: Publish screenshots to the app-screenshots branch (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path screenshots/*.png)) { exit 0 }
+          $dir = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item screenshots/*.png $dir
+          Set-Location $dir
+          git init -q -b app-screenshots
+          git config user.name 'github-actions'
+          git config user.email 'github-actions@users.noreply.github.com'
+          git add -A
+          git commit -q -m "Screenshots from ${{ github.ref_name }} @ ${{ github.sha }}"
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" app-screenshots
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -148,7 +186,7 @@ jobs:
           make_latest: true
           name: VaultHawk ${{ steps.ver.outputs.version }}
           body: |
-            VaultHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the password manager from Bytehawk Studio. Early preview: your vault is saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id, and unlocks with your master password or Windows Hello. Add, edit and organize logins, cards, identities, notes, SSH keys, Wi-Fi networks, licenses and bank accounts; import from browsers and other password managers; encrypted backups; breach checks; auto-type; one-time codes, password history, the Trash, the generator and the Security report. See CHANGELOG.md for what changed.
+            VaultHawk ${{ steps.ver.outputs.version }} for Windows 10/11 (x64), the password manager from Bytehawk Studio. Early preview: your vault is saved on your PC, encrypted with AES-256-GCM and a key made from your master password with Argon2id, and unlocks with your master password or Windows Hello. Add, edit and organize logins, cards, identities, notes, SSH keys, Wi-Fi networks, licenses and bank accounts; import from browsers and other password managers; encrypted backups; breach checks; auto-type; one-time codes, password history, the Trash, the generator and the Security report; the browser extension and passkeys; and with your own VaultHawk Server, end-to-end encrypted sync, shared family collections, Secure Send and emergency access. See CHANGELOG.md for what changed.
 
             - **VaultHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **VaultHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `VaultHawk.exe`. No install or .NET needed.

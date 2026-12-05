@@ -22,6 +22,18 @@ public static class Vault
     private static byte[]? _key;
     private static KdfParams? _params;
     private static DateTime _created = DateTime.Now;
+    private static SyncState? _sync;
+
+    /// <summary>The VaultHawk Server account this vault syncs with, or null.</summary>
+    public static SyncState? Sync => Mode == VaultMode.File ? _sync : null;
+
+    /// <summary>Signs the vault in to (or out of) a server account and saves.</summary>
+    public static void SetSync(SyncState? state)
+    {
+        _sync = state;
+        Save();
+        Changed?.Invoke(null, EventArgs.Empty);
+    }
 
     /// <summary>Where the vault file lives. The self-test and screenshots point this at a temporary folder.</summary>
     public static string FilePath { get; set; } = Path.Combine(AppSettings.Root, "vault.vaulthawk");
@@ -121,6 +133,7 @@ public static class Vault
         _params = header.Params;
         _created = data.Created;
         _all = data.Items;
+        _sync = data.Sync;
         Mode = VaultMode.File;
         if (_all.RemoveAll(i => i.Deleted is DateTime d && (DateTime.Now - d).TotalDays > TrashDays) > 0) Save();
         Refresh();
@@ -216,6 +229,7 @@ public static class Vault
         _key = null;
         _params = null;
         _all = [];
+        _sync = null;
         Items = [];
         SaveError = null;
         Mode = VaultMode.Closed;
@@ -223,7 +237,7 @@ public static class Vault
 
     // ----- Saving -----
 
-    private static VaultData Snapshot() => new() { Created = _created, Modified = DateTime.Now, Items = _all };
+    private static VaultData Snapshot() => new() { Created = _created, Modified = DateTime.Now, Items = _all, Sync = _sync };
 
     /// <summary>Writes the vault file (does nothing for the sample vault). Returns false if it couldn't be saved.</summary>
     public static bool Save()
@@ -250,6 +264,34 @@ public static class Vault
         Save();
         Refresh();
         Changed?.Invoke(null, EventArgs.Empty);
+        if (!Syncing) Edited?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>Raised after you change something (not after sync applies changes from the server).</summary>
+    public static event EventHandler? Edited;
+
+    /// <summary>True while sync is applying changes from the server.</summary>
+    public static bool Syncing { get; set; }
+
+    /// <summary>Every item, including the Trash (for sync).</summary>
+    public static IReadOnlyList<VaultItem> AllItems => _all;
+
+    /// <summary>Sync: puts an item from the server in place (no save; call <see cref="FinishSync"/>).</summary>
+    public static void ApplyRemote(VaultItem item)
+    {
+        int i = _all.FindIndex(x => x.Id == item.Id);
+        if (i >= 0) _all[i] = item; else _all.Add(item);
+    }
+
+    /// <summary>Sync: removes an item the server says is gone (no save).</summary>
+    public static void RemoveRemote(string id) => _all.RemoveAll(x => x.Id == id);
+
+    /// <summary>Sync: saves once and refreshes lists after applying changes.</summary>
+    public static void FinishSync()
+    {
+        Save();
+        Refresh();
+        Changed?.Invoke(null, EventArgs.Empty);
     }
 
     // ----- Items -----
@@ -272,6 +314,7 @@ public static class Vault
     public static void ToggleFavorite(VaultItem item)
     {
         item.Favorite = !item.Favorite;
+        item.Modified = DateTime.Now; // so the change syncs
         Commit();
     }
 
@@ -285,12 +328,14 @@ public static class Vault
     public static void Trash(VaultItem item)
     {
         item.Deleted = DateTime.Now;
+        item.Modified = DateTime.Now;
         Commit();
     }
 
     public static void Restore(VaultItem item)
     {
         item.Deleted = null;
+        item.Modified = DateTime.Now;
         Commit();
     }
 

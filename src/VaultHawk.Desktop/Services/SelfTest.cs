@@ -15,7 +15,7 @@ namespace VaultHawk.Services;
 /// the generator modes and the Security page. Writes PASS/FAIL lines to the file and exits with the number of failures.
 /// Used by CI.
 /// </summary>
-public static class SelfTest
+public static partial class SelfTest
 {
     public static string? OutputFile { get; set; }
     public static bool IsRunning => OutputFile != null;
@@ -46,9 +46,9 @@ public static class SelfTest
         try { File.WriteAllText(OutputFile!, ""); } catch { /* best effort */ }
         _watchdog = new System.Threading.Timer(_ =>
         {
-            try { File.AppendAllText(OutputFile!, $"FAIL  watchdog: still running after 4 minutes (last step: {_current})" + Environment.NewLine); } catch { }
+            try { File.AppendAllText(OutputFile!, $"FAIL  watchdog: still running after 7 minutes (last step: {_current})" + Environment.NewLine); } catch { }
             Environment.Exit(99);
-        }, null, TimeSpan.FromMinutes(4), Timeout.InfiniteTimeSpan);
+        }, null, TimeSpan.FromMinutes(7), Timeout.InfiniteTimeSpan);
     }
 
     private static System.Threading.Timer? _watchdog;
@@ -537,6 +537,8 @@ public static class SelfTest
             await Idle();
             App.Settings.BrowserPairings.Clear();
         });
+
+        await SyncChecksAsync(window);
 
         await Check("sample vault opens from the lock screen", async () =>
         {
