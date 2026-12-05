@@ -70,6 +70,14 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8590/api/v1/info && break; sleep 1; done
           echo
           curl -sf http://localhost:8590/ | grep -q "VaultHawk Server"
+          # Demo accounts (made-up keys: the panel only shows names, devices and sizes).
+          jar=$RUNNER_TEMP/cookies.txt
+          curl -sf -c $jar -H 'Content-Type: application/json' -H 'X-VaultHawk: admin' -d '{"username":"admin","password":"screenshot-password"}' http://localhost:8590/admin/api/login > /dev/null
+          curl -sf -b $jar -X PUT -H 'Content-Type: application/json' -H 'X-VaultHawk: admin' -d '{"openSignup":true}' http://localhost:8590/admin/api/settings > /dev/null
+          b64() { head -c $1 /dev/urandom | base64 -w0; }
+          for u in alex.rivera sam.rivera jordan.lee; do
+            curl -sf -H 'Content-Type: application/json' -d "{\"username\":\"$u\",\"authSecret\":\"$(b64 32)\",\"kdfSalt\":\"$(b64 16)\",\"iterations\":600000,\"wrappedKey\":\"v1.$(b64 60)\",\"recoveryAuthSecret\":\"$(b64 32)\",\"recoveryWrappedKey\":\"v1.$(b64 60)\",\"device\":{\"name\":\"$u PC\",\"platform\":\"Windows\",\"appVersion\":\"0.5.0\"}}" http://localhost:8590/api/v1/auth/register > /dev/null
+          done
           mkdir -p server-screenshots
           cd server/tools
           npm init -y > /dev/null
