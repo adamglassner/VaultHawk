@@ -26,6 +26,17 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Browser extension (check scripts, tests)
+        shell: pwsh
+        run: |
+          Get-ChildItem extension -Recurse -Filter *.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE) { throw "Syntax error in $($_.Name)" } }
+          node tests/extension.test.js
+          if ($LASTEXITCODE) { throw 'Extension tests failed' }
+
       - name: Work out version
         id: ver
         shell: pwsh
@@ -62,6 +73,17 @@ jobs:
             foreach ($e in $errs) { Write-Host "::error::$(($e -replace '%','%25') -replace '\r?\n',' ')" }
             exit 1
           }
+
+      - name: Package the browser extension
+        shell: pwsh
+        run: |
+          node scripts/build-extension.js
+          if ($LASTEXITCODE) { throw 'Extension build failed' }
+          $v = '${{ steps.ver.outputs.version }}'
+          $tar = "$env:SystemRoot\System32\tar.exe"
+          & $tar -a -c -f "dist/VaultHawk-Extension-$v.zip" -C dist/extension/chrome *
+          & $tar -a -c -f "dist/VaultHawk-Extension-$v-firefox.zip" -C dist/extension/firefox *
+          Get-ChildItem dist/VaultHawk-Extension-*.zip | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1KB)) KB" }
 
       - name: Self-test (crypto, vault file, lock screen, editor, every page and category, both themes)
         shell: pwsh
@@ -108,6 +130,7 @@ jobs:
           path: |
             dist/VaultHawk-*-Setup.exe
             dist/VaultHawk-*-win-x64.zip
+            dist/VaultHawk-Extension-*.zip
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -129,8 +152,11 @@ jobs:
 
             - **VaultHawk-${{ steps.ver.outputs.version }}-Setup.exe**: installer (Start Menu + optional desktop shortcut, uninstaller). Installs for just you by default, no administrator needed.
             - **VaultHawk-${{ steps.ver.outputs.version }}-win-x64.zip**: portable. Unzip and run `VaultHawk.exe`. No install or .NET needed.
+            - **VaultHawk-Extension-${{ steps.ver.outputs.version }}.zip**: the browser extension for Chrome, Edge and Brave (the launcher installs it; then Load unpacked).
+            - **VaultHawk-Extension-${{ steps.ver.outputs.version }}-firefox.zip**: the extension for Firefox 128+ (load it in about:debugging › This Firefox › Load Temporary Add-on).
 
             Also available in the **Bytehawk Studio Launcher**, which installs VaultHawk and keeps it up to date.
           files: |
             dist/VaultHawk-*-Setup.exe
             dist/VaultHawk-*-win-x64.zip
+            dist/VaultHawk-Extension-*.zip

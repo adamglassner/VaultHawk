@@ -206,7 +206,9 @@ public static class Importer
                         item.Website = list.FirstOrDefault();
                         foreach (var extra in list.Skip(1)) item.Fields.Add(new Field($"Website {item.Fields.Count + 2}", extra!));
                     }
-                    if (l.TryGetProperty("fido2Credentials", out var fido) && fido.ValueKind == JsonValueKind.Array && fido.GetArrayLength() > 0) item.HasPasskey = true;
+                    if (l.TryGetProperty("fido2Credentials", out var fido) && fido.ValueKind == JsonValueKind.Array)
+                        foreach (var fc in fido.EnumerateArray())
+                            if (PasskeyFromBitwarden(fc) is { } pk) item.Passkeys.Add(pk);
                     break;
                 case 2:
                     item.Kind = ItemKind.Note;
@@ -249,6 +251,24 @@ public static class Importer
         }
         return result;
     }
+
+    /// <summary>A Bitwarden passkey (only ES256 / P-256 keys, which is what Bitwarden makes).</summary>
+    private static Passkey? PasskeyFromBitwarden(JsonElement fc)
+    {
+        if (Str(fc, "keyCurve") is { } curve && curve != "P-256") return null;
+        string? id = Str(fc, "credentialId"), key = Str(fc, "keyValue"), rp = Str(fc, "rpId");
+        if (id == null || key == null || rp == null) return null;
+        string credId = Guid.TryParse(id, out var g) ? Passkeys.B64Url(GuidBytes(g))
+            : id.StartsWith("b64.") ? id[4..] : id;
+        byte[] pkcs8;
+        try { pkcs8 = Passkeys.FromB64Url(key); } catch (FormatException) { return null; }
+        return new Passkey(credId, rp, Str(fc, "rpName") ?? rp, Str(fc, "userHandle") ?? "", Str(fc, "userName") ?? "",
+            Str(fc, "userDisplayName") ?? Str(fc, "userName") ?? "", Convert.ToBase64String(pkcs8),
+            DateTime.TryParse(Str(fc, "creationDate"), out var d) ? d : DateTime.Now);
+    }
+
+    /// <summary>A GUID's bytes in the order they're written (big-endian), the way Bitwarden turns them into credential ids.</summary>
+    private static byte[] GuidBytes(Guid g) => Convert.FromHexString(g.ToString("N"));
 
     // ===== 1Password .1pux =====
 

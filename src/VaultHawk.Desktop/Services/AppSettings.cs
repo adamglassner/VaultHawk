@@ -31,6 +31,9 @@ public sealed class AppSettings
     /// <summary>How the Vault list is sorted: "name", "used", "edited" or "created".</summary>
     public string Sort { get; set; } = "name";
 
+    /// <summary>Browsers whose VaultHawk extension you've allowed ("origin|browser name").</summary>
+    public List<string> BrowserPairings { get; set; } = [];
+
     // Auto-type (fills the active window from a global hotkey)
     public bool AutoTypeEnabled { get; set; } = true;
     /// <summary>"Ctrl+Alt+A", "Ctrl+Shift+Alt+A" or "Ctrl+Alt+V".</summary>

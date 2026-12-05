@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "VaultHawk",
+  "short_name": "VaultHawk",
+  "version": "0.4.0",
+  "description": "Fill logins, one-time codes, cards and addresses from VaultHawk, save new logins, suggest strong passwords, and use your VaultHawk passkeys.",
+  "author": "Bytehawk Studio",
+  "homepage_url": "https://github.com/adamglassner/VaultHawk",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjd/x31B0CkZfQsZGIJ/ZDYJPdaPcXm4IvIrlPgLeh1U3zDGqOs8RiNIl0LwNaXFWgxfmUPys4xaMc7eF4Oz3FAVSfwpVI/3KyFRF66wbIQTF0oFbYWdqN+jHZsbOE91Ow2YTrjILoP1SwYKifnLRn2CmLRK9oja+oN5VVRsuOjMNAYEwYD/ClCXjAEss6Qp/nLLEZ8fabBj3ESXkk13FMIQVrT76L83Ojgn5Nzxdlm6fE5vQ9bL+AC8Z2+Rdjba95ScrhSzTIzMars/SoMHWP2/OfMS45L4cwX0tQVlkFIXAH1ZIfbMz3EjqSjvP4hfttBS//Az920Idm6aaSO/xPwIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "VaultHawk",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "commands": {
+    "fill-login": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      },
+      "description": "Fill the login for this site"
+    },
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      }
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/core.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

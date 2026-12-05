@@ -303,6 +303,24 @@ public sealed class AutoTypePicker : DialogShell
     }
 }
 
+/// <summary>Asks whether a browser's VaultHawk extension may use the vault (the first time it connects).</summary>
+public sealed class BrowserPairDialog : DialogShell
+{
+    public BrowserPairDialog(string browser)
+        : base("Connect the browser extension?", $"The VaultHawk extension in {browser} wants to use your vault.", allowDelete: false, "Allow", width: 500)
+    {
+        HeaderGlyph = Ic.Extension;
+        Topmost = true;
+        Body.Children.Add(new TextBlock
+        {
+            Text = $"If you allow it, the extension in {browser} can fill your logins, one-time codes, cards and addresses on the sites they were saved for, save new logins, and use your passkeys, whenever VaultHawk is unlocked.\n\nOnly allow it if you just installed the VaultHawk extension or clicked Connect in it. You can remove it any time in Autofill & browser.",
+            TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 0, 0, 10),
+        });
+    }
+
+    protected override string? TrySave() => null;
+}
+
 /// <summary>Shortcuts for the dialogs used around the app. The self-test never shows dialogs.</summary>
 public static class Prompts
 {

@@ -38,7 +38,7 @@ public static class ModuleCatalog
         Security,
         new()
         {
-            Key = "passkeys", Title = "Passkeys", Glyph = Ic.Fingerprint,
+            IsComingSoon = false, Key = "passkeys", Title = "Passkeys", Glyph = Ic.Fingerprint,
             Tagline = "Sign in without passwords, with keys VaultHawk keeps for you.",
             Description = "Passkeys replace passwords with a key pair: the website keeps the public half and VaultHawk keeps the private half, so there's nothing to phish, reuse or leak. VaultHawk will create and store passkeys when a site offers them, sign you in with Windows Hello, and keep them in sync across your devices through VaultHawk Server. Two sample logins (Northwind Mail and Codeforge) already show a passkey badge.",
             PrimaryAction = "New passkey",

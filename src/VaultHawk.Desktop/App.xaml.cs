@@ -34,6 +34,14 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Started by a browser as the extension's native-messaging host: relay messages to the running app, no window.
+        if (BrowserBridge.IsHostLaunch(e.Args))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(BrowserBridge.RunNativeHost(e.Args));
+            return;
+        }
+
         for (int i = 0; i + 1 < e.Args.Length; i++)
         {
             if (e.Args[i] == "--self-test") SelfTest.OutputFile = e.Args[i + 1];

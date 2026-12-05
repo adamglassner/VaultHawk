@@ -430,6 +430,114 @@ public static class SelfTest
             Expect(EmergencyKit.Build().Contains("vault.vaulthawk"), "emergency kit");
         });
 
+        await Check("passkeys: create, sign in, verify the signature", async () =>
+        {
+            Expect(Passkeys.RpIdAllowed("codeforge.example", "login.codeforge.example") && !Passkeys.RpIdAllowed("example", "codeforge.example") && !Passkeys.RpIdAllowed("evil.example", "codeforge.example") && !Passkeys.RpIdAllowed("co.uk", "a.co.uk"), "rp id rules");
+            Expect(Domains.SameSite("https://mail.example.co.uk", "https://login.example.co.uk/x") && !Domains.SameSite("https://a.github.io", "https://b.github.io") && !Domains.SameSite("https://examp1e.com", "example.com"), "same site");
+            Expect(Convert.ToHexString(Cbor.Int(-7)) == "26" && Convert.ToHexString(Cbor.Int(500)) == "1901F4" && Convert.ToHexString(Cbor.Text("fmt")) == "63666D74", "cbor");
+
+            var userId = Passkeys.B64Url(new byte[] { 1, 2, 3, 4 });
+            var made = Passkeys.Create("harbor.example", "Harbor", userId, "harbor@example.com", "Harbor User");
+            var item = Vault.Find(made.Item.Id)!;
+            Expect(item.Title == "Harbor Webmail" && item.Passkeys.Single().RpId == "harbor.example", "the passkey should join the matching login");
+            var auth = Passkeys.FromB64Url(made.AuthenticatorData);
+            Expect(auth.Take(32).SequenceEqual(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("harbor.example"))) && auth[32] == 0x5D, "authenticator data header");
+            Expect(Passkeys.FromB64Url(made.AttestationObject)[0] == 0xA3 && System.Text.Encoding.ASCII.GetString(Passkeys.FromB64Url(made.AttestationObject)).Contains("none"), "attestation object");
+            Expect(Passkeys.FromB64Url(made.AuthenticatorData).Skip(55).Take(16).SequenceEqual(Passkeys.FromB64Url(made.CredentialId)), "credential id in authenticator data");
+
+            var clientData = System.Text.Encoding.UTF8.GetBytes("{\"type\":\"webauthn.get\",\"challenge\":\"Y2hhbGxlbmdl\",\"origin\":\"https://harbor.example\",\"crossOrigin\":false}");
+            var got = Passkeys.Get(made.CredentialId, "harbor.example", clientData);
+            using var pub = System.Security.Cryptography.ECDsa.Create();
+            pub.ImportSubjectPublicKeyInfo(Passkeys.FromB64Url(made.PublicKeySpki), out _);
+            var signedData = Passkeys.FromB64Url(got.AuthenticatorData).Concat(System.Security.Cryptography.SHA256.HashData(clientData)).ToArray();
+            Expect(pub.VerifyData(signedData, Passkeys.FromB64Url(got.Signature), System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence), "signature doesn't verify");
+            Expect(got.UserHandle == userId && Passkeys.FromB64Url(got.AuthenticatorData)[32] == 0x1D, "assertion fields");
+            Expect(Vault.Find(item.Id)!.Passkeys.Single().LastUsed != null, "last used");
+            try { Passkeys.Create("harbor.example", "Harbor", userId, "harbor@example.com", "", new[] { made.CredentialId }); Expect(false, "excluded credential was ignored"); } catch (InvalidOperationException) { }
+
+            // A Bitwarden export with a passkey comes in as a working passkey.
+            using var ec = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            string dir = Path.Combine(Path.GetTempPath(), "VaultHawk-pk-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(dir);
+            string bwPath = Path.Combine(dir, "bw.json");
+            File.WriteAllText(bwPath, "{\"items\":[{\"type\":1,\"name\":\"Passkey site\",\"login\":{\"username\":\"pk\",\"uris\":[{\"uri\":\"https://pk.example\"}],\"fido2Credentials\":[{\"credentialId\":\"" + Guid.NewGuid() + "\",\"keyType\":\"public-key\",\"keyAlgorithm\":\"ECDSA\",\"keyCurve\":\"P-256\",\"keyValue\":\"" + Passkeys.B64Url(ec.ExportPkcs8PrivateKey()) + "\",\"rpId\":\"pk.example\",\"userHandle\":\"" + userId + "\",\"userName\":\"pk\",\"rpName\":\"PK\",\"creationDate\":\"2025-01-02T03:04:05Z\"}]}}]}");
+            var imported = Importer.Read(bwPath).Items.Single();
+            Expect(imported.Passkeys.Count == 1 && imported.Passkeys[0].RpId == "pk.example" && Passkeys.FromB64Url(imported.Passkeys[0].CredentialId).Length == 16, "bitwarden passkey import");
+            Vault.Upsert(imported);
+            var sig = Passkeys.Get(imported.Passkeys[0].CredentialId, "pk.example", clientData);
+            Expect(ec.VerifyData(Passkeys.FromB64Url(sig.AuthenticatorData).Concat(System.Security.Cryptography.SHA256.HashData(clientData)).ToArray(), Passkeys.FromB64Url(sig.Signature), System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence), "imported passkey signature");
+            Directory.Delete(dir, true);
+
+            window.GoTo("passkeys", force: true);
+            await Idle();
+            Expect(window.CurrentPage is PasskeysView { Count: 2 }, "Passkeys page");
+        });
+
+        await Check("browser extension requests", async () =>
+        {
+            System.Text.Json.Nodes.JsonObject Msg(string type, params (string K, System.Text.Json.Nodes.JsonNode? V)[] extra)
+            {
+                var m = new System.Text.Json.Nodes.JsonObject { ["type"] = type, ["_origin"] = BrowserBridge.ChromeOrigin, ["_browser"] = "Google Chrome" };
+                foreach (var (k, v) in extra) m[k] = v;
+                return m;
+            }
+            string Str(System.Text.Json.Nodes.JsonObject o, string k) => o[k]?.ToString() ?? "";
+
+            var stranger = Msg("hello"); stranger["_origin"] = "chrome-extension://someoneelse/";
+            Expect(Str(await BrowserBridge.HandleAsync(stranger), "error") == "unknown-extension", "other extensions must be refused");
+            App.Settings.BrowserPairings.Clear();
+            var hello = await BrowserBridge.HandleAsync(Msg("hello"));
+            Expect(hello["paired"]!.GetValue<bool>() == false && hello["locked"]!.GetValue<bool>() == false, "hello");
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("match", ("url", "https://harbor.example"))), "error") == "not-paired", "unpaired browsers get nothing");
+            Expect((await BrowserBridge.HandleAsync(Msg("pair")))["paired"]!.GetValue<bool>(), "pair");
+
+            var match = await BrowserBridge.HandleAsync(Msg("match", ("url", "https://mail.harbor.example/login?x=1")));
+            var items = match["items"]!.AsArray();
+            Expect(items.Count >= 1 && items.All(i => Str(i!.AsObject(), "title") == "Harbor Webmail"), "match by site");
+            string id = Str(items[0]!.AsObject(), "id");
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("credentials", ("itemId", id), ("url", "https://harbor-login.example.net"))), "error") == "wrong-site", "phishing site got the password");
+            var creds = await BrowserBridge.HandleAsync(Msg("credentials", ("itemId", id), ("url", "https://mail.harbor.example/")));
+            Expect(Str(creds, "username") == "harbor@example.com" && Str(creds, "password") == "Second-Password-Here-2" && Str(creds, "totp").Length == 6, "credentials");
+
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("checkSave", ("url", "https://mail.harbor.example"), ("username", "harbor@example.com"), ("password", "Second-Password-Here-2"))), "status") == "same", "check same");
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("save", ("url", "https://mail.harbor.example"), ("username", "harbor@example.com"), ("password", "Third-Password-Here-3"))), "result") == "updated", "update");
+            Expect(Vault.Find(id)!.PasswordHistory.First().Password == "Second-Password-Here-2", "update keeps history");
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("save", ("url", "https://shop.newsite.example/account/login"), ("username", "me"), ("password", "New-Site-Pass-4"), ("title", "New Site"))), "result") == "added", "add");
+            Expect(Vault.Items.Any(i => i.Title == "New Site" && i.Website == "https://shop.newsite.example"), "added login");
+
+            var cards = (await BrowserBridge.HandleAsync(Msg("cards")))["items"]!.AsArray();
+            var card = await BrowserBridge.HandleAsync(Msg("card", ("itemId", Str(cards.First(c => Str(c!.AsObject(), "title") == "BW Card")!.AsObject(), "id"))));
+            Expect(Str(card, "number") == "4111111111111111" && Str(card, "expMonth") == "08" && Str(card, "expYear") == "2030", "card");
+            var ids = (await BrowserBridge.HandleAsync(Msg("identities")))["items"]!.AsArray();
+            var ident = await BrowserBridge.HandleAsync(Msg("identity", ("itemId", Str(ids[0]!.AsObject(), "id"))));
+            Expect(Str(ident, "given") == "Ann" && Str(ident, "family") == "Lee", "identity");
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("generate")), "password").Length >= 16, "generate");
+
+            var pkc = await BrowserBridge.HandleAsync(Msg("passkeyCreate", ("rpId", "newsite.example"), ("rpName", "New Site"), ("userId", "AQID"), ("userName", "me"), ("displayName", "Me"), ("origin", "https://shop.newsite.example")));
+            Expect(Str(pkc, "credentialId").Length > 0 && Str(pkc, "attestationObject").Length > 0, "passkey create via the extension");
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("passkeyCreate", ("rpId", "newsite.example"), ("userId", "AQID"), ("userName", "x"), ("origin", "https://evil.example"))), "error") == "bad-rp", "a site made a passkey for another site");
+            var list = (await BrowserBridge.HandleAsync(Msg("passkeyList", ("rpId", "newsite.example"), ("origin", "https://shop.newsite.example"))))["passkeys"]!.AsArray();
+            Expect(list.Count == 1, "passkey list");
+            var cd = Passkeys.B64Url(System.Text.Encoding.UTF8.GetBytes("{\"type\":\"webauthn.get\",\"challenge\":\"abc\",\"origin\":\"https://shop.newsite.example\",\"crossOrigin\":false}"));
+            var pkg = await BrowserBridge.HandleAsync(Msg("passkeyGet", ("credentialId", Str(list[0]!.AsObject(), "credentialId")), ("rpId", "newsite.example"), ("clientDataJSON", cd), ("origin", "https://shop.newsite.example")));
+            Expect(Str(pkg, "signature").Length > 0 && Str(pkg, "userHandle") == "AQID", "passkey get via the extension");
+
+            // Framing (what the browser and the pipe use)
+            var ms = new MemoryStream();
+            await BrowserBridge.WriteAsync(ms, new System.Text.Json.Nodes.JsonObject { ["type"] = "hello", ["n"] = 5 });
+            ms.Position = 0;
+            Expect(ms.Length > 4 && BitConverter.ToInt32(ms.ToArray(), 0) == ms.Length - 4, "length prefix");
+            var back = await BrowserBridge.ReadAsync(ms);
+            Expect(back?["n"]?.GetValue<int>() == 5, "framing round trip");
+            Expect(BrowserBridge.IsHostLaunch(new[] { "chrome-extension://abc/", "--parent-window=0" }) && BrowserBridge.IsHostLaunch(new[] { "C:\\x.json", "vaulthawk@bytehawk.studio" }) && !BrowserBridge.IsHostLaunch(new[] { "--self-test", "x" }), "host launch detection");
+
+            Vault.Lock();
+            Expect(Str(await BrowserBridge.HandleAsync(Msg("match", ("url", "https://harbor.example"))), "error") == "locked", "locked vault must answer nothing");
+            Expect(await FindLock(window)!.UnlockAsync("heron-maple-quartz-lantern") == null, "unlock again");
+            await Idle();
+            App.Settings.BrowserPairings.Clear();
+        });
+
         await Check("sample vault opens from the lock screen", async () =>
         {
             Vault.Lock();

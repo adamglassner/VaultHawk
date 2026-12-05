@@ -114,6 +114,23 @@ public sealed record Field(string Label, string Value, bool Secret = false, bool
     [JsonIgnore] public bool Multiline => Value.Contains('\n') || Label is "Private key" or "Public key" or "Codes";
 }
 
+/// <summary>
+/// A passkey (WebAuthn credential) kept by VaultHawk: an ES256 (P-256) key pair for one website account. The private
+/// key is stored in the item (so it's encrypted with the vault); websites only ever see the public key and signatures.
+/// </summary>
+public sealed record Passkey(
+    string CredentialId,   // base64url
+    string RpId,           // the website's domain, e.g. "codeforge.example"
+    string RpName,
+    string UserHandle,     // base64url, set by the website
+    string UserName,
+    string DisplayName,
+    string PrivateKey,     // PKCS#8, base64
+    DateTime Created)
+{
+    public DateTime? LastUsed { get; init; }
+}
+
 /// <summary>An earlier password, kept when the password is changed (newest first, up to ten).</summary>
 public sealed record PasswordHistoryEntry(string Password, DateTime Replaced);
 
@@ -141,7 +158,13 @@ public sealed class VaultItem
     public string? Password { get; set; }
     /// <summary>Base32 one-time-code secret (RFC 6238), when the login has two-step sign-in set up.</summary>
     public string? TotpSecret { get; set; }
-    public bool HasPasskey { get; set; }
+
+    /// <summary>Passkeys for this login (usually one).</summary>
+    public List<Passkey> Passkeys { get; set; } = [];
+
+    private bool _hasPasskey;
+    /// <summary>True when the login has a passkey (the sample vault sets it without a real key).</summary>
+    [JsonIgnore] public bool HasPasskey { get => _hasPasskey || Passkeys.Count > 0; set => _hasPasskey = value; }
 
     /// <summary>Every other field, in display order (card number, SSID, license key, custom fields…).</summary>
     public List<Field> Fields { get; set; } = [];
@@ -182,6 +205,7 @@ public sealed class VaultItem
         c.Fields = [.. Fields];
         c.Tags = [.. Tags];
         c.PasswordHistory = [.. PasswordHistory];
+        c.Passkeys = [.. Passkeys];
         return c;
     }
 

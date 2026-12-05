@@ -48,7 +48,12 @@ public partial class MainWindow : Window
             if (!AutoType.Register(this)) Toaster.Show($"Another app is using {App.Settings.AutoTypeHotkey}, so auto-type can't use it. Pick other keys in Settings.");
         };
         _foregroundTimer.Tick += (_, _) => { if (!IsActive) AutoType.NoteForeground(); };
-        if (!SelfTest.IsRunning && !Screenshots.IsRunning) _foregroundTimer.Start();
+        if (!SelfTest.IsRunning && !Screenshots.IsRunning)
+        {
+            _foregroundTimer.Start();
+            BrowserBridge.RegisterHosts();
+            BrowserBridge.Start();
+        }
         UpdateThemeButton();
         RestorePlacement();
 
@@ -104,6 +109,7 @@ public partial class MainWindow : Window
             "settings" => new SettingsView(),
             "import" => new ImportExportView(),
             "autofill" => new AutofillView(),
+            "passkeys" => new PasskeysView(),
             _ => new ComingSoonView(module),
         };
         SetPage(page);
@@ -452,6 +458,7 @@ public partial class MainWindow : Window
         _idleTimer.Stop();
         _foregroundTimer.Stop();
         AutoType.Unregister();
+        BrowserBridge.Stop();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         base.OnClosed(e);

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2026-12-04)
+
+The browser extension and passkeys.
+
+- **VaultHawk browser extension** for Chrome, Edge, Brave and Firefox 128+ (released with the app; the launcher installs it):
+  - A VaultHawk button in login, sign-up, one-time-code, card and address fields, with a menu of what fits: the logins saved for this site, one-time codes, a strong password for sign-up forms, your cards and identities.
+  - Fills only on the site a login was saved for; filling it anywhere else needs a yes in the popup (look-alike phishing sites don't get your password).
+  - Offers to save a login after you sign in, or update it after you change a password (the old one goes into password history).
+  - Toolbar popup: the logins for this tab (fill, copy username, password or code), search across all logins, and the generator.
+  - Ctrl+Shift+L fills the login for the site; right-click a text box to fill a login or a strong password.
+- **Passkeys:** when a site offers a passkey, the extension can save it in VaultHawk (ES256 / P-256, kept in the login, encrypted with the vault) and sign you in with it later. Pick "Use another device" for the browser's own passkeys. The Passkeys page lists them all; remove ones you don't use. Bitwarden exports bring their passkeys along.
+- **Connecting:** the browser starts VaultHawk.exe as its native-messaging host (registered for your Windows account only) and it talks to the running app over a pipe only your account can open. The first time each browser connects, VaultHawk asks you to allow it; remove browsers any time in Autofill & browser. Nothing is shared while VaultHawk is locked.
+
 ## 0.3.0 (2026-12-04)
 
 Settings, Windows Hello, importing and exporting, breach checks and auto-type.

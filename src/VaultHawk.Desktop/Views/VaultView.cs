@@ -346,7 +346,7 @@ public sealed class VaultView : UserControl
             if (item.Username != null) fields.Children.Add(FieldRow(new Field("Username", item.Username), item));
             if (item.Password != null) fields.Children.Add(PasswordRow(item));
             if (item.TotpSecret != null) fields.Children.Add(CodeRow(item));
-            if (item.HasPasskey) fields.Children.Add(PasskeyRow());
+            if (item.HasPasskey) fields.Children.Add(PasskeyRow(item));
             if (item.Website != null) fields.Children.Add(WebsiteRow(item.Website));
         }
         foreach (var f in item.Fields) fields.Children.Add(f.Label == "Password" ? PasswordRow(item, f) : FieldRow(f, item));
@@ -663,12 +663,24 @@ public sealed class VaultView : UserControl
         return new PathGeometry(new[] { fig });
     }
 
-    private Border PasskeyRow()
+    private Border PasskeyRow(VaultItem item)
     {
-        var value = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
-        value.Children.Add(Ui.Badge("Passkey saved", "Brush.Positive", "Brush.PositiveSoft", Ic.Fingerprint));
-        value.Children.Add(Ui.Text("Sign in with Windows Hello, no password needed", muted: true, size: 12.5).Also(t => t.Margin = new Thickness(10, 0, 0, 0)));
-        return Row("Passkey", value, Ui.SoonButton("Signing in with passkeys", Ic.Info, null, "BaseButton", "About passkeys").Also(b => { b.Padding = new Thickness(8); b.MinHeight = 34; }));
+        var value = new StackPanel { Margin = new Thickness(0, 5, 0, 0) };
+        if (item.Passkeys.Count == 0)
+        {
+            value.Children.Add(Ui.Badge("Passkey", "Brush.Positive", "Brush.PositiveSoft", Ic.Fingerprint));
+            return Row("Passkey", value);
+        }
+        foreach (var pk in item.Passkeys)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+            line.Children.Add(Ui.Badge("Passkey", "Brush.Positive", "Brush.PositiveSoft", Ic.Fingerprint));
+            line.Children.Add(Ui.Text($"{pk.RpId} · {pk.UserName}" + (pk.LastUsed is DateTime d ? $" · used {When.Ago(d).ToLowerInvariant()}" : ""), muted: true, size: 12.5).Also(t => { t.Margin = new Thickness(10, 0, 0, 0); t.VerticalAlignment = VerticalAlignment.Center; }));
+            value.Children.Add(line);
+        }
+        var info = ActionButton(Ic.Info, "About passkeys", () => Prompts.Info("Passkeys",
+            "A passkey signs you in to this site without a password. VaultHawk keeps the private key in your encrypted vault; the site only has the public key, so there's nothing to phish or leak.\n\nWhen the site asks for a passkey, the VaultHawk browser extension offers this one while VaultHawk is unlocked. Manage passkeys on the Passkeys page.", Ic.Fingerprint));
+        return Row(item.Passkeys.Count == 1 ? "Passkey" : "Passkeys", value, info);
     }
 
     private Border WebsiteRow(string url)
