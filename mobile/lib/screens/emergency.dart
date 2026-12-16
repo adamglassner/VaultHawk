@@ -164,6 +164,7 @@ class _InviteDialogState extends State<_InviteDialog> {
             TextField(controller: _user, autofocus: true, autocorrect: false, decoration: const InputDecoration(labelText: 'Their username')),
             const SizedBox(height: 14),
             SegmentedButton<String>(
+            showSelectedIcon: false,
               segments: const [ButtonSegment(value: 'view', label: Text('View only')), ButtonSegment(value: 'takeover', label: Text('Take over'))],
               selected: {_access},
               onSelectionChanged: (s) => setState(() => _access = s.first),

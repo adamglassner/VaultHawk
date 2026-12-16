@@ -179,6 +179,7 @@ class _NewSendScreenState extends State<NewSendScreen> {
           TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name (only you see this)')),
           gap,
           SegmentedButton<bool>(
+            showSelectedIcon: false,
             segments: const [ButtonSegment(value: false, label: Text('Text'), icon: Icon(Icons.notes_rounded)), ButtonSegment(value: true, label: Text('File'), icon: Icon(Icons.attach_file_rounded))],
             selected: {_file},
             onSelectionChanged: (s) => setState(() => _file = s.first),

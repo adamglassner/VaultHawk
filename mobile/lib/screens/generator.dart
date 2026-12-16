@@ -78,6 +78,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
         ),
         const SizedBox(height: 16),
         SegmentedButton<GeneratorMode>(
+            showSelectedIcon: false,
           segments: const [
             ButtonSegment(value: GeneratorMode.password, label: Text('Password')),
             ButtonSegment(value: GeneratorMode.passphrase, label: Text('Passphrase')),

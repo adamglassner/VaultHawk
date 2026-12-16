@@ -145,6 +145,7 @@ class _InviteDialogState extends State<_InviteDialog> {
           TextField(controller: _user, autofocus: true, autocorrect: false, decoration: const InputDecoration(labelText: 'Username')),
           const SizedBox(height: 14),
           SegmentedButton<String>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: 'viewer', label: Text('View')),
               ButtonSegment(value: 'editor', label: Text('Edit')),
