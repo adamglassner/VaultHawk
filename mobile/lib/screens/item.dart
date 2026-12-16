@@ -32,14 +32,15 @@ class ItemScreen extends StatelessWidget {
       final shares = state.data!.shares.entries.where((e) => e.value.canEdit).toList();
       final picked = await showModalBottomSheet<String>(
         context: context,
+        isScrollControlled: true,
         builder: (c) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Align(alignment: Alignment.centerLeft, child: Text('Move to', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)))),
             RadioListTile<String>(value: '', groupValue: it.shareId ?? '', title: const Text('Only me (my vault)'), onChanged: (v) => Navigator.pop(c, v)),
             for (final s in shares) RadioListTile<String>(value: s.key, groupValue: it.shareId ?? '', title: Text(s.value.name), subtitle: Text('${s.value.members.length} members'), onChanged: (v) => Navigator.pop(c, v)),
             if (shares.isEmpty) const Hint('No shared collections yet. Make one in More › Sharing & family.', padding: EdgeInsets.fromLTRB(20, 4, 20, 12)),
             const SizedBox(height: 8),
-          ]),
+          ])),
         ),
       );
       if (picked == null || picked == (it.shareId ?? '')) return;

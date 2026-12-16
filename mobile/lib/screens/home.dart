@@ -52,8 +52,9 @@ class _HomeShellState extends State<HomeShell> {
 Future<void> newItem(BuildContext context, {String? password}) async {
   final kind = await showModalBottomSheet<ItemKind>(
     context: context,
+    isScrollControlled: true,
     builder: (c) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Align(alignment: Alignment.centerLeft, child: Text('New item', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)))),
         for (final k in Kinds.all)
           ListTile(
@@ -62,7 +63,7 @@ Future<void> newItem(BuildContext context, {String? password}) async {
             onTap: () => Navigator.pop(c, k.kind),
           ),
         const SizedBox(height: 8),
-      ]),
+      ])),
     ),
   );
   if (kind == null || !context.mounted) return;

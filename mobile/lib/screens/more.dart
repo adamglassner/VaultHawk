@@ -247,12 +247,13 @@ class SettingsScreen extends StatelessWidget {
     Future<void> pick<T>(String title, List<(T, String)> options, T current, void Function(T) set) async {
       final v = await showModalBottomSheet<T>(
         context: context,
+        isScrollControlled: true,
         builder: (c) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Align(alignment: Alignment.centerLeft, child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)))),
             for (final o in options) RadioListTile<T>(value: o.$1, groupValue: current, title: Text(o.$2), onChanged: (x) => Navigator.pop(c, x)),
             const SizedBox(height: 8),
-          ]),
+          ])),
         ),
       );
       if (v != null) {
