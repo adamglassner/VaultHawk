@@ -74,7 +74,7 @@ class Accounts {
           throw ApiException(null, 'bad_key', "Signed in, but your data key couldn't be opened. Try signing in again.");
         }
       }
-      return _finish(api, session, dataKey, recoveryText);
+      return await _finish(api, session, dataKey, recoveryText);
     } finally {
       api.close();
     }
@@ -108,7 +108,7 @@ class Accounts {
         'wrappedKey': await SyncCrypto.seal(creds.keyEncryptionKey, dataKey, SyncCrypto.keyAad),
         'device': device(appVersion, deviceName),
       });
-      return _finish(api, session, dataKey, null);
+      return await _finish(api, session, dataKey, null);
     } finally {
       api.close();
     }

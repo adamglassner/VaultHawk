@@ -280,36 +280,36 @@ class Wordlist {
   static bool contains(String w) => _set.contains(w);
 
   static const _text = [
-    'able acorn actor adapt admit adobe agent agree alarm album alert alley alpha amber amply angle ankle apple'
-    'apron arena argue arrow aside atlas audio audit autumn avoid awake award badge baker balmy banjo barge basil'
-    'basin batch beach beard beast bench berry bingo birch bison blank blaze blend bliss block bloom blush board'
-    'bonus booth boxer brave bread brick bride brief brisk broom brush buddy bugle built bunch cabin cable cacao'
-    'camel candy canoe canal cargo carol carry cedar chalk charm chart chase cheek chess chief chime choir chord'
-    'cider cinch civic claim clamp clash clay clerk cliff climb cloak clock cloud clove coach coast cobra cocoa'
-    'comet coral couch cover crane crate cream creek crisp crown crumb crust cubic curve cycle daily daisy dance'
-    'dealt decal decoy delta denim depot depth diary diner disco ditch diver dizzy dodge donor donut dough draft'
-    'drama dream dress drift drill drink drive drone dusty eagle early earth easel ebony elbow elder elect elm'
-    'ember empty enjoy entry equal error essay event exact exile extra fable facet faith false fancy feast fence'
-    'ferry fetch fever fiber field fiery final flame flash fleet flint float flock flora flute focus foggy forge'
-    'forty forum fossil frame fresh frost fruit fudge gauge gecko giant given glade glass gleam glide globe glove'
-    'goose grain grand grape graph grass gravy great green grill grove guard guess guide habit happy harbor haste'
-    'hatch haven hazel heart hedge heron hiker hinge hobby honey hotel house humid husky igloo image inbox index'
-    'ivory jelly jewel joint jolly judge juice jumbo kayak kebab kettle khaki kiosk kitten knack knife koala label'
-    'ladle lake lance lapel laser latch lava layer leafy lemon level lever light lilac linen llama lobby lodge'
-    'lofty logic lotus lucky lunar lunch lyric macro magic major mango manor maple march marsh mason match medal'
-    'melon mercy merit metal meter midst mimic minor mirth mocha model molar money month moose mossy motor mound'
-    'mouse movie mural music nacho naval nectar nerve never niche ninja noble north notch novel nudge oasis ocean'
-    'olive omega onion opera orbit order otter ought ounce outer oxide ozone paddle panda panel paper parka party'
-    'pasta patch pause peach pearl pedal penny perch piano pilot pinch pixel pizza plaid plank plaza plume plush'
-    'poem polar polka pond porch posse pouch pound prism prize proud prune pulse punch puppy quail quart queen'
-    'quest quick quiet quilt quota radar radio rainy rally ranch range raven razor ready realm rebel relay remix'
-    'ridge rifle rinse river roast robin rocky rodeo rose rover royal ruby rumba rural rusty saddle salad salsa'
-    'sandy satin sauce scale scarf scout scrub shade shake shark shelf shell shiny shore silky siren skate sleek'
-    'slope smile smoky snack snowy sofa solar sonic spark spice spine spoon sport spray squid stack stage stamp'
-    'steam steel stern stone storm story stove straw sugar suite sunny swamp swift swing syrup table taco talon'
-    'tango tasty teapot tempo tenth thorn tiger timer toast token topaz torch tower trail train treat trend tribe'
-    'trick tulip tunic tutor twine ultra umbra uncle union unity urban usher valid valve vapor vault velvet venue'
-    'verse vivid vocal voter wafer wagon waltz watch water whale wheat wheel whisk widow windy wired witty woken'
-    'woman world woven yacht yeast yield young zebra zesty zippy zonal'
+    'able acorn actor adapt admit adobe agent agree alarm album alert alley alpha amber amply angle ankle apple',
+    'apron arena argue arrow aside atlas audio audit autumn avoid awake award badge baker balmy banjo barge basil',
+    'basin batch beach beard beast bench berry bingo birch bison blank blaze blend bliss block bloom blush board',
+    'bonus booth boxer brave bread brick bride brief brisk broom brush buddy bugle built bunch cabin cable cacao',
+    'camel candy canoe canal cargo carol carry cedar chalk charm chart chase cheek chess chief chime choir chord',
+    'cider cinch civic claim clamp clash clay clerk cliff climb cloak clock cloud clove coach coast cobra cocoa',
+    'comet coral couch cover crane crate cream creek crisp crown crumb crust cubic curve cycle daily daisy dance',
+    'dealt decal decoy delta denim depot depth diary diner disco ditch diver dizzy dodge donor donut dough draft',
+    'drama dream dress drift drill drink drive drone dusty eagle early earth easel ebony elbow elder elect elm',
+    'ember empty enjoy entry equal error essay event exact exile extra fable facet faith false fancy feast fence',
+    'ferry fetch fever fiber field fiery final flame flash fleet flint float flock flora flute focus foggy forge',
+    'forty forum fossil frame fresh frost fruit fudge gauge gecko giant given glade glass gleam glide globe glove',
+    'goose grain grand grape graph grass gravy great green grill grove guard guess guide habit happy harbor haste',
+    'hatch haven hazel heart hedge heron hiker hinge hobby honey hotel house humid husky igloo image inbox index',
+    'ivory jelly jewel joint jolly judge juice jumbo kayak kebab kettle khaki kiosk kitten knack knife koala label',
+    'ladle lake lance lapel laser latch lava layer leafy lemon level lever light lilac linen llama lobby lodge',
+    'lofty logic lotus lucky lunar lunch lyric macro magic major mango manor maple march marsh mason match medal',
+    'melon mercy merit metal meter midst mimic minor mirth mocha model molar money month moose mossy motor mound',
+    'mouse movie mural music nacho naval nectar nerve never niche ninja noble north notch novel nudge oasis ocean',
+    'olive omega onion opera orbit order otter ought ounce outer oxide ozone paddle panda panel paper parka party',
+    'pasta patch pause peach pearl pedal penny perch piano pilot pinch pixel pizza plaid plank plaza plume plush',
+    'poem polar polka pond porch posse pouch pound prism prize proud prune pulse punch puppy quail quart queen',
+    'quest quick quiet quilt quota radar radio rainy rally ranch range raven razor ready realm rebel relay remix',
+    'ridge rifle rinse river roast robin rocky rodeo rose rover royal ruby rumba rural rusty saddle salad salsa',
+    'sandy satin sauce scale scarf scout scrub shade shake shark shelf shell shiny shore silky siren skate sleek',
+    'slope smile smoky snack snowy sofa solar sonic spark spice spine spoon sport spray squid stack stage stamp',
+    'steam steel stern stone storm story stove straw sugar suite sunny swamp swift swing syrup table taco talon',
+    'tango tasty teapot tempo tenth thorn tiger timer toast token topaz torch tower trail train treat trend tribe',
+    'trick tulip tunic tutor twine ultra umbra uncle union unity urban usher valid valve vapor vault velvet venue',
+    'verse vivid vocal voter wafer wagon waltz watch water whale wheat wheel whisk widow windy wired witty woken',
+    'woman world woven yacht yeast yield young zebra zesty zippy zonal',
   ];
 }
