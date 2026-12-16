@@ -257,7 +257,7 @@ public sealed class DevicesView : UserControl
             "Install VaultHawk Server from the Bytehawk Studio Launcher on a PC, a Linux box or in Docker.",
             "Each item is encrypted on this PC with a key only your account password can unlock. The server stores data it can't read.",
             "Sign in with the same account on your other PCs, and add family members for shared collections and emergency access.",
-            "Works offline: changes sync when the server is reachable again. Phone apps for Android and iOS are coming soon.",
+            "Works offline: changes sync when the server is reachable again. VaultHawk for Android (on the Releases page) signs in with the same account.",
         })
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };

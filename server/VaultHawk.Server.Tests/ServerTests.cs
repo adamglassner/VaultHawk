@@ -76,6 +76,22 @@ public class CryptoTests
         Assert.Equal(B("recoveryKeyBytes"), SyncCrypto.ParseRecoveryKey(S("recoveryKeyText").ToLowerInvariant().Replace("-", " ")));
     }
 
+    /// <summary>Sealing to a public key, checked against a vector made with a separate implementation (Python's
+    /// cryptography), which the phone app's tests check too.</summary>
+    [Fact]
+    public void Opens_the_reference_box_and_send_secret()
+    {
+        var box = V.GetProperty("box");
+        string Get(string n) => box.GetProperty(n).GetString()!;
+        var priv = Convert.FromBase64String(Get("privateKey"));
+        Assert.Equal(Convert.FromBase64String(Get("plaintext")), Box.Open(priv, Get("sealed"), Get("aad")));
+        var again = Box.Seal(Get("publicKey"), [1, 2, 3], "x");
+        Assert.Equal(new byte[] { 1, 2, 3 }, Box.Open(priv, again, "x"));
+        var send = V.GetProperty("sendAccess");
+        Assert.Equal(Convert.FromBase64String(send.GetProperty("secret").GetString()!),
+            SendCrypto.AccessSecret(send.GetProperty("password").GetString()!, send.GetProperty("id").GetString()!));
+    }
+
     [Fact]
     public void Sealed_data_is_bound_to_its_record()
     {

@@ -16,7 +16,7 @@ a web panel to start, stop and watch it.
 - **Optional.** VaultHawk works on its own with everything saved on the PC. Turning sync on doesn't move your data
   off the PC: each device keeps a full copy and syncs when the server can be reached.
 - **Small.** One program with a SQLite database. Runs on a Windows PC, a Linux box, a Raspberry Pi, a NAS or a VPS.
-- **Ready for more.** The same server will sync the VaultHawk phone apps when they arrive.
+- **Phones too.** VaultHawk for Android signs in to the same server.
 
 ## Install
 

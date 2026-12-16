@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-15)
+
+- VaultHawk for Android is here (see [mobile/](mobile/)): it signs in to the same VaultHawk Server account. Devices & sync no longer says phone apps are coming soon, and shows phones with a phone icon.
+
 ## 0.5.0 (2026-12-04)
 
 VaultHawk Server: sync, sharing, Secure Send and emergency access. Needs VaultHawk Server 1.0.0 (install it from Bytehawk Servers in the launcher, or see [server/](server/)).

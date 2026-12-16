@@ -157,7 +157,7 @@ public static class ModuleCatalog
                 "End-to-end encrypted sync",
                 "Works offline; syncs when it can",
                 "Sign out a lost device",
-                "Phone apps for Android and iOS (coming soon)",
+                "VaultHawk for Android, synced through the same server",
                 "Admin panel for families and small teams",
             ],
         },

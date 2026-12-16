@@ -61,9 +61,9 @@ A free password manager for Windows from **Bytehawk Studio**, part of the Hawk s
 
 The sample vault (opened from the lock screen) has 22 items for a made-up person, Alex Rivera: 12 logins (two with passkeys, three with one-time codes), two payment cards (the standard test card numbers), an identity, two secure notes, an SSH key, two Wi-Fi networks, a software license and a bank account. Some passwords are deliberately weak, reused or old so the Security page has something to show. Every person, business, number and password is invented.
 
-## Planned
+## VaultHawk for Android
 
-- Android and iOS apps (they'll sync through the same VaultHawk Server)
+[`mobile/`](mobile/) is VaultHawk for Android (Flutter). It signs in to the same VaultHawk Server account, so your vault, shared collections, Secure Send and emergency access are on your phone too, end-to-end encrypted. Download `VaultHawk-Android-<version>.apk` from the `android-v…` releases.
 
 ## Run it
 

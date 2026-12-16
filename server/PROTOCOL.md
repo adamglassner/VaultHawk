@@ -2,7 +2,7 @@
 
 How VaultHawk talks to VaultHawk Server. The reference code is [`VaultHawk.Sync`](VaultHawk.Sync) (C#, used by the
 server and the Windows app). [`test-vectors.json`](test-vectors.json) has fixed inputs and outputs it's tested against,
-for other clients (the phone apps, when they come) to check themselves with.
+that VaultHawk for Android ([`mobile/lib/crypto.dart`](../mobile/lib/crypto.dart)) is tested against as well.
 
 ## Encryption
 
@@ -97,7 +97,7 @@ Ten failed sign-ins (or recoveries) for a name or address in 15 minutes lock it 
 
 | Collection | What |
 | --- | --- |
-| `items` | One vault item each (logins, cards, notes, identities…; `VaultItem` as in the vault file, camelCase JSON). Items in the Trash are sent with `deleted` set inside the item; deleting forever sends a delete. Shared collections use the same collection name inside the share. |
+| `items` | One vault item each (logins, cards, notes, identities…; `VaultItem` as in the vault file, PascalCase JSON: `Id`, `Kind`, `Title`… Clients keep fields they don't know about). Items in the Trash are sent with `deleted` set inside the item; deleting forever sends a delete. Shared collections use the same collection name inside the share. |
 | `settings` | Reserved for settings shared between devices (not used yet). |
 
 Collection names are lowercase letters, digits and dashes (up to 40 characters); ids and file names are letters,

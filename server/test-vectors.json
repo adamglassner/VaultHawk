@@ -13,5 +13,17 @@
   "recoveryKeyBytes": "MjM0NTY3ODk6Ozw9Pj9AQUJDREU=",
   "recoveryKeyText": "GIZT-INJW-G44D-SOR3-HQ6T-4P2A-IFBE-GRCF",
   "recoveryAuth": "XJ9LarQDOeWchqttqmhcBYCQtXfjUXp0DrKFIbqp0K4=",
-  "recoveryKek": "fXMmii3zn/2a5FijyGf7RVfhfG511S25ZcwU3jx2apU="
+  "recoveryKek": "fXMmii3zn/2a5FijyGf7RVfhfG511S25ZcwU3jx2apU=",
+  "box": {
+    "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHy49TFtqeYgBAgMEBQYHCAkKCwwNDg8QERITFBUWFxihRANCAASUW6+/5Ju//lwz1JzQg9p1zoBarx8qgs+wEOCWgWNYKkD39pKjJQaeIswP4EwOaDIvRFnkUQbVQyXuI7jGa9GE",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElFuvv+Sbv/5cM9Sc0IPadc6AWq8fKoLPsBDgloFjWCpA9/aSoyUGniLMD+BMDmgyL0RZ5FEG1UMl7iO4xmvRhA==",
+    "aad": "vh-share-key-v1:share123",
+    "plaintext": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+    "sealed": "b1.AFswWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATR7Sez2vHRPCafOvZerzaoAnjyyThMxpzw+jZMlimLEzMS9HYze0N/3pqZxe8Wf3KYzb0WMekyU3QM4ps3WtDzyMnKy8zNzs/Q0dLT+4R5feEuwhKNk4M0mAJje7bgl1LFkzLIGjhxX8Fm3DVa+V9Ww3dKXkRj/+Exqa6L"
+  },
+  "sendAccess": {
+    "id": "Ab-9_xYz",
+    "password": "open-sesame",
+    "secret": "7ZvzlT5k+jLuyXm2Ekji718T6M9dr1pciAwUSMOUfbU="
+  }
 }
